@@ -47,6 +47,40 @@ export function findNearestHeading(node: Node | null): string | undefined {
   return firstH1?.textContent?.trim();
 }
 
+export function extractStructuredSelection(range: Range): { text: string; kind: 'code' | 'table' | 'text' } {
+  const container =
+    range.commonAncestorContainer instanceof Element
+      ? range.commonAncestorContainer
+      : range.commonAncestorContainer.parentElement;
+
+  const table = container?.closest('table');
+  if (table) {
+    const rows = Array.from(table.querySelectorAll('tr')).map((tr) =>
+      Array.from(tr.querySelectorAll('th, td')).map((cell) =>
+        (cell.textContent || '').replace(/\s+/g, ' ').trim().replace(/\|/g, '\\|')
+      )
+    );
+    const nonEmpty = rows.filter((r) => r.length > 0);
+    if (nonEmpty.length > 0) {
+      const header = `| ${nonEmpty[0].join(' | ')} |`;
+      const sep = `| ${nonEmpty[0].map(() => '---').join(' | ')} |`;
+      const body = nonEmpty.slice(1).map((r) => `| ${r.join(' | ')} |`).join('\n');
+      return { text: body ? `${header}\n${sep}\n${body}` : `${header}\n${sep}`, kind: 'table' };
+    }
+  }
+
+  const pre = container?.closest('pre');
+  if (pre) {
+    const codeEl = pre.querySelector('code');
+    const langClass = Array.from(codeEl?.classList || []).find((c) => c.startsWith('language-'));
+    const lang = langClass ? langClass.replace('language-', '') : '';
+    const codeText = (pre.textContent || range.toString()).trimEnd();
+    return { text: `\`\`\`${lang}\n${codeText}\n\`\`\``, kind: 'code' };
+  }
+
+  return { text: range.toString().trim(), kind: 'text' };
+}
+
 export function extractPageHeadings(): string[] {
   const headings = Array.from(document.querySelectorAll('h1, h2, h3'))
     .map((el) => el.textContent?.replace(/\s+/g, ' ').trim() || '')

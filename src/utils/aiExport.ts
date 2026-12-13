@@ -155,19 +155,43 @@ export function generateMermaidMindmap(rootTitle: string, branches: { title: str
   return lines.join('\n');
 }
 
+export function generateOfflineQuiz(highlights: Highlight[]): string {
+  if (highlights.length === 0) return 'No highlights available to quiz.';
+  return highlights
+    .slice(0, 8)
+    .map((h, i) => {
+      const words = h.text.split(/\s+/);
+      const targetIdx = words.findIndex((w) => w.length > 5);
+      const masked =
+        targetIdx >= 0
+          ? words.map((w, idx) => (idx === targetIdx ? '______' : w)).join(' ')
+          : h.text;
+      const answer = targetIdx >= 0 ? words[targetIdx].replace(/[.,;:!?()"]/g, '') : h.text;
+      return `Q${i + 1}: Fill in the blank (${h.heading || 'General'}):\n"${masked}"\nAnswer: ${answer}${h.note ? ` (Note: ${h.note})` : ''}`;
+    })
+    .join('\n\n');
+}
+
 export async function runBYOKSynthesis(
   settings: AISettings,
   contextMarkdown: string,
-  mode: 'summary' | 'mermaid'
+  mode: 'summary' | 'mermaid' | 'quiz' | 'chat',
+  question?: string
 ): Promise<string> {
   if (!settings.apiKey.trim()) {
     throw new Error('Please enter an API key in Settings to use AI Synthesis.');
   }
 
-  const prompt =
-    mode === 'mermaid'
-      ? `Convert the following highlighted notes into a clean Mermaid.js mindmap diagram. Return ONLY valid Mermaid mindmap syntax starting with "mindmap", no markdown fences.\n\n${contextMarkdown}`
-      : `Synthesize the following highlighted web notes into a concise, structured summary with key takeaways, action items, and open questions.\n\n${contextMarkdown}`;
+  let prompt: string;
+  if (mode === 'mermaid') {
+    prompt = `Convert the following highlighted notes into a clean Mermaid.js mindmap diagram. Return ONLY valid Mermaid mindmap syntax starting with "mindmap", no markdown fences.\n\n${contextMarkdown}`;
+  } else if (mode === 'quiz') {
+    prompt = `Create 5 active-recall Q&A flashcards from the highlighted notes below. Format each as:\nQ: ...\nA: ...\n\n${contextMarkdown}`;
+  } else if (mode === 'chat') {
+    prompt = `Answer the user's question strictly using ONLY the highlighted notes below. Cite the source title or URL for every claim. If the highlights do not contain the answer, say so clearly.\n\nQuestion: ${question || 'Summarize the key points.'}\n\n${contextMarkdown}`;
+  } else {
+    prompt = `Synthesize the following highlighted web notes into a concise, structured summary with key takeaways, action items, and open questions.\n\n${contextMarkdown}`;
+  }
 
   const apiKey = settings.apiKey.trim();
   const model = settings.model.trim() || DEFAULT_PROVIDER_MODELS[settings.provider] || 'gemini-2.0-flash';

@@ -1,4 +1,5 @@
 export type HighlightColor = 'yellow' | 'green' | 'blue' | 'pink';
+export type SemanticTag = 'claim' | 'evidence' | 'counter' | 'example';
 
 export interface Highlight {
   id: string;
@@ -6,6 +7,7 @@ export interface Highlight {
   text: string;
   note?: string;
   color: HighlightColor;
+  tag?: SemanticTag;
   heading?: string;
   prefix: string;
   suffix: string;

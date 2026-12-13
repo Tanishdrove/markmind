@@ -128,6 +128,7 @@
         <select id="mindmap-groupby" title="Group nodes by">
           <option value="structure">By Page / Heading</option>
           <option value="color">By Color / Theme</option>
+          <option value="tag">By Semantic Tag</option>
         </select>
         <button id="btn-zoom-in" class="btn icon" title="Zoom In">+</button>
         <button id="btn-zoom-out" class="btn icon" title="Zoom Out">−</button>
@@ -142,16 +143,22 @@
       <div class="action-bar">
         <button id="btn-export-svg" class="btn secondary">Export SVG</button>
         <button id="btn-export-png" class="btn secondary">Export PNG</button>
+        <button id="btn-export-html" class="btn secondary">Export HTML</button>
         <button id="btn-copy-mermaid" class="btn primary">Copy Mermaid.js</button>
       </div>
 
       <div class="ai-synth-box">
         <div class="ai-synth-header">
-          <span>AI Synthesis (Optional BYOK)</span>
+          <span>AI Synthesis &amp; Quiz</span>
           <div class="ai-synth-btns">
             <button id="btn-ai-summary" class="btn small primary">Summarize</button>
+            <button id="btn-ai-quiz" class="btn small secondary">Quiz Me</button>
             <button id="btn-ai-mermaid" class="btn small secondary">AI Mermaid</button>
           </div>
+        </div>
+        <div class="preset-row" style="margin-top:8px;">
+          <input id="ai-chat-input" type="text" placeholder="Ask a question grounded in your highlights..." />
+          <button id="btn-ai-chat" class="btn small primary">Ask</button>
         </div>
         <pre id="ai-output" class="ai-output" hidden></pre>
       </div>

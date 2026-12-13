@@ -1,13 +1,21 @@
-import { Collection, Highlight, HighlightColor, MindmapNode, PageRecord } from '../types/index.js';
+import { Collection, Highlight, HighlightColor, MindmapNode, PageRecord, SemanticTag } from '../types/index.js';
 import { ExportPageInput } from './aiExport.js';
 
-export type MindmapGroupBy = 'structure' | 'color';
+export type MindmapGroupBy = 'structure' | 'color' | 'tag';
 
 const COLOR_LABELS: Record<HighlightColor, string> = {
   yellow: 'Key Ideas',
   green: 'Actions & Useful',
   blue: 'References',
   pink: 'Questions',
+};
+
+const TAG_LABELS: Record<SemanticTag | 'untagged', string> = {
+  claim: 'Claims',
+  evidence: 'Evidence',
+  counter: 'Counterarguments',
+  example: 'Examples & Code',
+  untagged: 'General',
 };
 
 export interface PositionedNode {
@@ -41,6 +49,29 @@ function groupHighlightsByColor(highlights: Highlight[]): MindmapNode[] {
   }));
 }
 
+function groupHighlightsByTag(highlights: Highlight[]): MindmapNode[] {
+  const byTag = new Map<SemanticTag | 'untagged', Highlight[]>();
+  for (const h of highlights) {
+    const key = h.tag ?? 'untagged';
+    const list = byTag.get(key) ?? [];
+    list.push(h);
+    byTag.set(key, list);
+  }
+  return Array.from(byTag.entries()).map(([tag, items]) => ({
+    id: `tag-${tag}`,
+    label: TAG_LABELS[tag],
+    color: tag === 'claim' ? 'yellow' : tag === 'evidence' ? 'green' : tag === 'counter' ? 'pink' : 'blue',
+    children: items.map((h) => ({
+      id: h.id,
+      label: truncate(h.text, 44),
+      sublabel: h.note ? truncate(h.note, 36) : undefined,
+      url: h.url,
+      color: h.color,
+      children: [],
+    })),
+  }));
+}
+
 export function buildSinglePageMindmap(
   page: PageRecord,
   highlights: Highlight[],
@@ -50,6 +81,8 @@ export function buildSinglePageMindmap(
 
   if (groupBy === 'color') {
     children = groupHighlightsByColor(highlights);
+  } else if (groupBy === 'tag') {
+    children = groupHighlightsByTag(highlights);
   } else {
     const groups = new Map<string, Highlight[]>();
     for (const h of highlights) {
@@ -93,7 +126,9 @@ export function buildCollectionMindmap(
   const children: MindmapNode[] =
     groupBy === 'color'
       ? groupHighlightsByColor(nonEmpty.flatMap((p) => p.highlights))
-      : nonEmpty.map(({ page, highlights }, idx) => ({
+      : groupBy === 'tag'
+        ? groupHighlightsByTag(nonEmpty.flatMap((p) => p.highlights))
+        : nonEmpty.map(({ page, highlights }, idx) => ({
           id: `page-${idx}`,
           label: truncate(page.title || page.url, 32),
           sublabel: `${highlights.length} highlight${highlights.length === 1 ? '' : 's'}`,
@@ -233,6 +268,48 @@ export function renderMindmapSVG(
     ${nodesSvg}
     ${watermark}
   </svg>`;
+}
+
+export function renderInteractiveMindmapHTML(root: MindmapNode, showWatermark = true): string {
+  const svg = renderMindmapSVG(root, new Set(), showWatermark);
+  const title = escapeSvg(root.label);
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${title} — MarkMind Interactive Map</title>
+  <style>
+    body { margin: 0; background: #09090b; color: #fafafa; font-family: system-ui, sans-serif; overflow: hidden; height: 100vh; display: flex; flex-direction: column; }
+    header { padding: 10px 16px; background: #18181b; border-bottom: 1px solid #27272a; display: flex; justify-content: space-between; align-items: center; font-size: 13px; }
+    .hint { color: #a1a1aa; font-size: 12px; }
+    #stage { flex: 1; overflow: hidden; cursor: grab; position: relative; }
+    #stage:active { cursor: grabbing; }
+    #wrap { transform-origin: 0 0; display: inline-block; }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>${title}</strong>
+    <span class="hint">Drag to pan • Scroll to zoom • Click any node to open source</span>
+  </header>
+  <div id="stage"><div id="wrap">${svg}</div></div>
+  <script>
+    const stage = document.getElementById('stage');
+    const wrap = document.getElementById('wrap');
+    let zoom = 0.9, x = 24, y = 24, drag = false, sx = 0, sy = 0;
+    const apply = () => { wrap.style.transform = \`translate(\${x}px, \${y}px) scale(\${zoom})\`; };
+    apply();
+    stage.addEventListener('mousedown', (e) => { if (e.target.closest('.mm-node')) return; drag = true; sx = e.clientX - x; sy = e.clientY - y; });
+    window.addEventListener('mousemove', (e) => { if (!drag) return; x = e.clientX - sx; y = e.clientY - sy; apply(); });
+    window.addEventListener('mouseup', () => { drag = false; });
+    stage.addEventListener('wheel', (e) => { e.preventDefault(); zoom = Math.min(2.5, Math.max(0.25, zoom + (e.deltaY < 0 ? 0.1 : -0.1))); apply(); }, { passive: false });
+    document.querySelectorAll('.mm-node[data-node-url]').forEach((el) => {
+      el.addEventListener('click', () => { const u = el.getAttribute('data-node-url'); if (u) window.open(u, '_blank'); });
+    });
+  </script>
+</body>
+</html>`;
 }
 
 function truncate(text: string, maxLen: number): string {

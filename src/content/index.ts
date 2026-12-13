@@ -10,6 +10,7 @@ import {
   COLOR_PALETTE,
   extractContextAroundRange,
   extractPageHeadings,
+  extractStructuredSelection,
   findNearestHeading,
   HIGHLIGHT_ATTR,
   removeHighlightFromDOM,
@@ -97,13 +98,57 @@ function createToolbar(): HTMLDivElement {
   copyAiBtn.addEventListener('mousedown', (e) => e.preventDefault());
   copyAiBtn.addEventListener('click', () => {
     if (!activeRange) return;
-    const text = activeRange.toString().trim();
-    const snippet = `> "${text}"\n> Source: [${document.title}](${window.location.href})`;
+    const { text } = extractStructuredSelection(activeRange);
+    const snippet = `> ${text}\n> Source: [${document.title}](${window.location.href})`;
     navigator.clipboard.writeText(snippet).catch(() => {});
     hideToolbar();
     window.getSelection()?.removeAllRanges();
   });
   el.appendChild(copyAiBtn);
+
+  const codeBtn = document.createElement('button');
+  codeBtn.type = 'button';
+  codeBtn.textContent = '</>';
+  codeBtn.title = 'Save as formatted Code Block or Markdown Table';
+  codeBtn.style.cssText = `
+    background: #27272a;
+    color: #38bdf8;
+    border: 1px solid #3f3f46;
+    border-radius: 6px;
+    padding: 3px 7px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+  `;
+  codeBtn.addEventListener('mousedown', (e) => e.preventDefault());
+  codeBtn.addEventListener('click', async () => {
+    if (!activeRange) return;
+    const { text, kind } = extractStructuredSelection(activeRange);
+    if (!text) return;
+    const id = `mm-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const heading = findNearestHeading(activeRange.startContainer);
+    applyHighlightToRange(activeRange, id, 'blue');
+    await saveHighlight(
+      {
+        id,
+        url: normalizeUrl(window.location.href),
+        text,
+        color: 'blue',
+        tag: 'example',
+        heading: heading || (kind === 'table' ? 'Captured Table' : 'Captured Code'),
+        prefix: '',
+        suffix: '',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      },
+      { title: document.title || window.location.hostname, headings: extractPageHeadings() }
+    );
+    hideToolbar();
+    window.getSelection()?.removeAllRanges();
+    activeRange = null;
+    notifyPanelUpdate();
+  });
+  el.appendChild(codeBtn);
 
   document.documentElement.appendChild(el);
   return el;

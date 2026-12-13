@@ -5,12 +5,14 @@ import {
   formatCollectionForAI,
   formatSinglePageForAI,
   generateMermaidMindmap,
+  generateOfflineQuiz,
   runBYOKSynthesis,
 } from '../src/utils/aiExport.js';
 import {
   buildCollectionMindmap,
   buildSinglePageMindmap,
   computeMindmapLayout,
+  renderInteractiveMindmapHTML,
   renderMindmapSVG,
 } from '../src/utils/mindmap.js';
 import { validateLemonSqueezyKey } from '../src/utils/license.js';
@@ -209,5 +211,22 @@ describe('BYOK AI Synthesis Providers', () => {
     expect(lic.status).toBe('pro');
     expect(lic.key).toBe('TEST-KEY-1234');
     vi.unstubAllGlobals();
+  });
+
+  it('generates offline quiz, tag-grouped mindmap, and interactive HTML export', () => {
+    const tagged: Highlight[] = [
+      { ...sampleHighlights[0], tag: 'claim' },
+      { ...sampleHighlights[1], tag: 'evidence' },
+    ];
+    const quiz = generateOfflineQuiz(tagged);
+    expect(quiz).toContain('Q1: Fill in the blank');
+
+    const tree = buildSinglePageMindmap(samplePage, tagged, 'tag');
+    expect(tree.children[0].label).toBe('Claims');
+    expect(tree.children[1].label).toBe('Evidence');
+
+    const html = renderInteractiveMindmapHTML(tree, false);
+    expect(html).toContain('<!DOCTYPE html>');
+    expect(html).toContain('MarkMind Interactive Map');
   });
 });

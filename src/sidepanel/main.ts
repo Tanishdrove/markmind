@@ -1,4 +1,4 @@
-import { AIProvider, Collection, Highlight, HighlightColor, PageRecord, StorageSchema } from '../types/index.js';
+import { AIProvider, Collection, Highlight, HighlightColor, PageRecord, SemanticTag, StorageSchema } from '../types/index.js';
 import {
   AIPromptPreset,
   applyAIPromptPreset,
@@ -6,12 +6,14 @@ import {
   formatCollectionForAI,
   formatSinglePageForAI,
   generateMermaidMindmap,
+  generateOfflineQuiz,
   runBYOKSynthesis,
 } from '../utils/aiExport.js';
 import {
   buildCollectionMindmap,
   buildSinglePageMindmap,
   MindmapGroupBy,
+  renderInteractiveMindmapHTML,
   renderMindmapSVG,
 } from '../utils/mindmap.js';
 import { validateLemonSqueezyKey } from '../utils/license.js';
@@ -192,12 +194,25 @@ function renderCurrentPage(): void {
               </div>
             </div>`
           : `<div class="highlight-actions">
+              <select class="tag-select" data-action="tag" style="padding:2px 4px;font-size:11px;flex:0 0 auto;">
+                <option value="" ${!h.tag ? 'selected' : ''}>Tag...</option>
+                <option value="claim" ${h.tag === 'claim' ? 'selected' : ''}>Claim</option>
+                <option value="evidence" ${h.tag === 'evidence' ? 'selected' : ''}>Evidence</option>
+                <option value="counter" ${h.tag === 'counter' ? 'selected' : ''}>Counter</option>
+                <option value="example" ${h.tag === 'example' ? 'selected' : ''}>Example</option>
+              </select>
               <button class="link-btn" data-action="edit">${h.note ? 'Edit Note' : '+ Note'}</button>
               <button class="link-btn" data-action="jump">Jump</button>
               <button class="link-btn danger" data-action="delete">Delete</button>
             </div>`
       }
     `;
+
+    card.querySelector<HTMLSelectElement>('[data-action="tag"]')?.addEventListener('change', async (e) => {
+      const tag = ((e.target as HTMLSelectElement).value || undefined) as SemanticTag | undefined;
+      await saveHighlight({ ...h, tag });
+      await refresh();
+    });
 
     card.querySelectorAll<HTMLButtonElement>('[data-set-color]').forEach((dot) => {
       dot.addEventListener('click', async () => {
@@ -380,7 +395,7 @@ function renderMindmap(): void {
       const nodeUrl = nodeEl.getAttribute('data-node-url');
       if (!id || id === 'root') return;
 
-      if (id.startsWith('branch-') || id.startsWith('page-') || id.startsWith('color-')) {
+      if (id.startsWith('branch-') || id.startsWith('page-') || id.startsWith('color-') || id.startsWith('tag-')) {
         if (collapsedMindmapIds.has(id)) {
           collapsedMindmapIds.delete(id);
         } else {
@@ -722,17 +737,34 @@ function bindEvents(): void {
     img.src = url;
   });
 
+  document.getElementById('btn-export-html')?.addEventListener('click', () => {
+    const showWatermark = state?.license?.status !== 'pro';
+    const html = renderInteractiveMindmapHTML(getCurrentMindmapTree(), showWatermark);
+    downloadBlob(new Blob([html], { type: 'text/html' }), 'markmind-interactive-map.html');
+    showToast('Exported interactive HTML map');
+  });
+
   document.getElementById('btn-copy-mermaid')?.addEventListener('click', () => {
     copyText(buildTreeMermaid(), 'Copied Mermaid.js syntax!');
   });
 
-  const handleAI = async (mode: 'summary' | 'mermaid') => {
+  const handleAI = async (mode: 'summary' | 'mermaid' | 'quiz' | 'chat', question?: string) => {
     const outEl = document.getElementById('ai-output');
     if (!outEl) return;
     outEl.hidden = false;
     outEl.textContent = 'Thinking...';
     try {
       const scope = (document.getElementById('mindmap-scope') as HTMLSelectElement | null)?.value || 'page';
+      const activeHighlights =
+        scope === 'collection'
+          ? getCollectionPages(selectedCollectionId).flatMap((p) => p.highlights)
+          : state.highlights[activeTabUrl] ?? [];
+
+      if (mode === 'quiz' && !state.aiSettings.apiKey.trim()) {
+        outEl.textContent = generateOfflineQuiz(activeHighlights);
+        return;
+      }
+
       const context =
         scope === 'collection'
           ? formatCollectionForAI(
@@ -742,7 +774,7 @@ function bindEvents(): void {
             )
           : formatSinglePageForAI(getCurrentPageRecord(), state.highlights[activeTabUrl] ?? [], 'markdown');
 
-      const result = await runBYOKSynthesis(state.aiSettings, context, mode);
+      const result = await runBYOKSynthesis(state.aiSettings, context, mode, question);
       outEl.textContent = result;
     } catch (err) {
       outEl.textContent = err instanceof Error ? err.message : 'AI request failed.';
@@ -750,7 +782,14 @@ function bindEvents(): void {
   };
 
   document.getElementById('btn-ai-summary')?.addEventListener('click', () => handleAI('summary'));
+  document.getElementById('btn-ai-quiz')?.addEventListener('click', () => handleAI('quiz'));
   document.getElementById('btn-ai-mermaid')?.addEventListener('click', () => handleAI('mermaid'));
+  document.getElementById('btn-ai-chat')?.addEventListener('click', () => {
+    const input = document.getElementById('ai-chat-input') as HTMLInputElement | null;
+    const q = input?.value.trim();
+    if (!q) return;
+    handleAI('chat', q);
+  });
 
   document.getElementById('ai-provider')?.addEventListener('change', (e) => {
     const provider = (e.target as HTMLSelectElement).value as AIProvider;
