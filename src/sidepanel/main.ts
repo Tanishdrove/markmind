@@ -44,6 +44,17 @@ let panX = 10;
 let panY = 10;
 let previewSampleMap = false;
 
+function dom<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className?: string,
+  text?: string
+): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
 function showToast(msg: string): void {
   const el = document.getElementById('toast');
   if (!el) return;
@@ -147,149 +158,168 @@ function renderCurrentPage(): void {
   titleEl.textContent = page.title || 'No active webpage';
   urlEl.textContent = page.url || '';
 
-  selectEl.innerHTML = `<option value="">-- Assign to Collection --</option>`;
+  const defaultOpt = dom('option', undefined, '-- Assign to Collection --');
+  defaultOpt.value = '';
+  selectEl.replaceChildren(defaultOpt);
   for (const col of state.collections) {
-    const opt = document.createElement('option');
+    const opt = dom('option', undefined, page.collectionIds.includes(col.id) ? `✓ ${col.name}` : col.name);
     opt.value = col.id;
-    opt.textContent = page.collectionIds.includes(col.id) ? `✓ ${col.name}` : col.name;
     selectEl.appendChild(opt);
   }
 
   if (highlights.length === 0) {
     if (allHighlights.length === 0) {
-      listEl.innerHTML = `
-        <div class="empty-state">
-          <strong>Quick Start</strong><br/>
-          1. Select any text on the page (or press <code>Alt+H</code> / <code>Alt+N</code>)<br/>
-          2. Or click <strong>Quick Extract</strong> above to pull key points automatically<br/>
-          3. Switch to <strong>Mindmap</strong> to visualize, quiz, or export<br/><br/>
-          <button id="btn-try-sample-map" class="btn small primary">Try Sample Mindmap →</button>
-        </div>
-      `;
-      document.getElementById('btn-try-sample-map')?.addEventListener('click', () => {
+      const box = dom('div', 'empty-state');
+      box.appendChild(dom('strong', undefined, 'Quick Start'));
+      box.appendChild(document.createElement('br'));
+      box.append('1. Select any text on the page (Alt+H or Alt+N)');
+      box.appendChild(document.createElement('br'));
+      box.append('2. Or click Quick Extract above to pull key points');
+      box.appendChild(document.createElement('br'));
+      box.append('3. Switch to Mindmap to visualize, quiz, or export');
+      box.appendChild(document.createElement('br'));
+      box.appendChild(document.createElement('br'));
+      const sampleBtn = dom('button', 'btn small primary', 'Try Sample Mindmap →');
+      sampleBtn.id = 'btn-try-sample-map';
+      sampleBtn.addEventListener('click', () => {
         previewSampleMap = true;
         switchTab('mindmap');
       });
+      box.appendChild(sampleBtn);
+      listEl.replaceChildren(box);
     } else {
-      listEl.innerHTML = `<div class="empty-state">No highlights match your current search/color filter.</div>`;
+      listEl.replaceChildren(dom('div', 'empty-state', 'No highlights match your current search/color filter.'));
     }
     return;
   }
 
-  listEl.innerHTML = '';
+  listEl.replaceChildren();
   for (const h of highlights) {
-    const card = document.createElement('div');
-    card.className = 'highlight-card';
+    const card = dom('div', 'highlight-card');
     card.dataset.color = h.color;
-
     const isEditing = editingHighlightId === h.id;
 
-    card.innerHTML = `
-      <div class="highlight-meta">
-        <span>${escapeHtml(h.heading || 'Page Highlight')}</span>
-        <div class="color-dots">
-          <button class="color-dot yellow" data-set-color="yellow" title="Key Idea"></button>
-          <button class="color-dot green" data-set-color="green" title="Action"></button>
-          <button class="color-dot blue" data-set-color="blue" title="Reference"></button>
-          <button class="color-dot pink" data-set-color="pink" title="Question"></button>
-        </div>
-      </div>
-      <div class="highlight-text">"${escapeHtml(h.text)}"</div>
-      ${h.imageDataUrl ? `<img class="highlight-thumb" src="${escapeHtml(h.imageDataUrl)}" alt="Video frame capture" />` : ''}
-      ${h.note && !isEditing ? `<div class="highlight-note">📝 ${escapeHtml(h.note)}</div>` : ''}
-      ${
-        isEditing
-          ? `<div class="inline-editor">
-              <textarea placeholder="Write your note...">${escapeHtml(h.note || '')}</textarea>
-              <div class="highlight-actions">
-                <button class="link-btn" data-action="cancel-edit">Cancel</button>
-                <button class="btn small primary" data-action="save-edit">Save</button>
-              </div>
-            </div>`
-          : `<div class="highlight-actions">
-              <select class="tag-select" data-action="tag" style="padding:2px 4px;font-size:11px;flex:0 0 auto;">
-                <option value="" ${!h.tag ? 'selected' : ''}>Tag...</option>
-                <option value="claim" ${h.tag === 'claim' ? 'selected' : ''}>Claim</option>
-                <option value="evidence" ${h.tag === 'evidence' ? 'selected' : ''}>Evidence</option>
-                <option value="counter" ${h.tag === 'counter' ? 'selected' : ''}>Counter</option>
-                <option value="example" ${h.tag === 'example' ? 'selected' : ''}>Example</option>
-              </select>
-              <button class="link-btn" data-action="edit">${h.note ? 'Edit Note' : '+ Note'}</button>
-              <button class="link-btn" data-action="jump">Jump</button>
-              <button class="link-btn danger" data-action="delete">Delete</button>
-            </div>`
-      }
-    `;
-
-    card.querySelector<HTMLSelectElement>('[data-action="tag"]')?.addEventListener('change', async (e) => {
-      const tag = ((e.target as HTMLSelectElement).value || undefined) as SemanticTag | undefined;
-      await saveHighlight({ ...h, tag });
-      await refresh();
-    });
-
-    card.querySelectorAll<HTMLButtonElement>('[data-set-color]').forEach((dot) => {
+    const meta = dom('div', 'highlight-meta');
+    meta.appendChild(dom('span', undefined, h.heading || 'Page Highlight'));
+    const dots = dom('div', 'color-dots');
+    const colorDefs: [HighlightColor, string][] = [
+      ['yellow', 'Key Idea'],
+      ['green', 'Action'],
+      ['blue', 'Reference'],
+      ['pink', 'Question'],
+    ];
+    for (const [c, title] of colorDefs) {
+      const dot = dom('button', `color-dot ${c}`);
+      dot.title = title;
       dot.addEventListener('click', async () => {
-        const newColor = dot.dataset.setColor as HighlightColor;
-        await saveHighlight({ ...h, color: newColor });
+        await saveHighlight({ ...h, color: c });
         if (activeTabId !== undefined) {
           chrome.tabs
-            .sendMessage(activeTabId, { type: 'MARKMIND_UPDATE_DOM', id: h.id, color: newColor, note: h.note })
+            .sendMessage(activeTabId, { type: 'MARKMIND_UPDATE_DOM', id: h.id, color: c, note: h.note })
             .catch(() => {});
         }
         await refresh();
       });
-    });
+      dots.appendChild(dot);
+    }
+    meta.appendChild(dots);
+    card.appendChild(meta);
 
-    card.querySelector('[data-action="edit"]')?.addEventListener('click', () => {
-      editingHighlightId = h.id;
-      renderCurrentPage();
-    });
+    card.appendChild(dom('div', 'highlight-text', `"${h.text}"`));
+    if (h.imageDataUrl) {
+      const img = dom('img', 'highlight-thumb');
+      img.src = h.imageDataUrl;
+      img.alt = 'Video frame capture';
+      card.appendChild(img);
+    }
+    if (h.note && !isEditing) {
+      card.appendChild(dom('div', 'highlight-note', `📝 ${h.note}`));
+    }
 
-    card.querySelector('[data-action="cancel-edit"]')?.addEventListener('click', () => {
-      editingHighlightId = null;
-      renderCurrentPage();
-    });
+    if (isEditing) {
+      const editor = dom('div', 'inline-editor');
+      const textarea = dom('textarea');
+      textarea.placeholder = 'Write your note...';
+      textarea.value = h.note || '';
+      editor.appendChild(textarea);
 
-    card.querySelector('[data-action="save-edit"]')?.addEventListener('click', async () => {
-      const textarea = card.querySelector('textarea');
-      const note = textarea?.value.trim() || '';
-      await saveHighlight({ ...h, note });
-      if (activeTabId !== undefined) {
-        chrome.tabs
-          .sendMessage(activeTabId, { type: 'MARKMIND_UPDATE_DOM', id: h.id, color: h.color, note })
-          .catch(() => {});
-      }
-      editingHighlightId = null;
-      await refresh();
-      showToast('Note saved');
-    });
-
-    card.querySelector('[data-action="jump"]')?.addEventListener('click', () => {
-      if (activeTabId === undefined) return;
-      const tMatch = h.note?.match(/[?&]t=(\d+)s?/) || h.text.match(/^\[(?:(\d+):)?(\d+):(\d+)\]/);
-      if (tMatch && activeTabUrl.includes('youtube.com/watch')) {
-        let secs = 0;
-        if (tMatch.length === 2) {
-          secs = Number(tMatch[1]);
-        } else {
-          const hrs = Number(tMatch[1] || 0);
-          const mins = Number(tMatch[2] || 0);
-          const s = Number(tMatch[3] || 0);
-          secs = hrs * 3600 + mins * 60 + s;
+      const actions = dom('div', 'highlight-actions');
+      const cancelBtn = dom('button', 'link-btn', 'Cancel');
+      cancelBtn.addEventListener('click', () => {
+        editingHighlightId = null;
+        renderCurrentPage();
+      });
+      const saveBtn = dom('button', 'btn small primary', 'Save');
+      saveBtn.addEventListener('click', async () => {
+        const note = textarea.value.trim();
+        await saveHighlight({ ...h, note });
+        if (activeTabId !== undefined) {
+          chrome.tabs
+            .sendMessage(activeTabId, { type: 'MARKMIND_UPDATE_DOM', id: h.id, color: h.color, note })
+            .catch(() => {});
         }
-        chrome.tabs.sendMessage(activeTabId, { type: 'MARKMIND_SEEK_YT', seconds: secs }).catch(() => {});
-        return;
+        editingHighlightId = null;
+        await refresh();
+        showToast('Note saved');
+      });
+      actions.append(cancelBtn, saveBtn);
+      editor.appendChild(actions);
+      card.appendChild(editor);
+    } else {
+      const actions = dom('div', 'highlight-actions');
+      const tagSel = dom('select', 'tag-select');
+      tagSel.style.cssText = 'padding:2px 4px;font-size:11px;flex:0 0 auto;';
+      for (const [val, label] of [
+        ['', 'Tag...'],
+        ['claim', 'Claim'],
+        ['evidence', 'Evidence'],
+        ['counter', 'Counter'],
+        ['example', 'Example'],
+      ]) {
+        const o = dom('option', undefined, label);
+        o.value = val;
+        if ((h.tag || '') === val) o.selected = true;
+        tagSel.appendChild(o);
       }
-      chrome.tabs.sendMessage(activeTabId, { type: 'MARKMIND_SCROLL_TO', id: h.id }).catch(() => {});
-    });
+      tagSel.addEventListener('change', async () => {
+        const tag = (tagSel.value || undefined) as SemanticTag | undefined;
+        await saveHighlight({ ...h, tag });
+        await refresh();
+      });
 
-    card.querySelector('[data-action="delete"]')?.addEventListener('click', async () => {
-      await deleteHighlight(activeTabUrl, h.id);
-      if (activeTabId !== undefined) {
-        chrome.tabs.sendMessage(activeTabId, { type: 'MARKMIND_REMOVE_DOM', id: h.id }).catch(() => {});
-      }
-      await refresh();
-    });
+      const editBtn = dom('button', 'link-btn', h.note ? 'Edit Note' : '+ Note');
+      editBtn.addEventListener('click', () => {
+        editingHighlightId = h.id;
+        renderCurrentPage();
+      });
+
+      const jumpBtn = dom('button', 'link-btn', 'Jump');
+      jumpBtn.addEventListener('click', () => {
+        if (activeTabId === undefined) return;
+        const tMatch = h.note?.match(/[?&]t=(\d+)s?/) || h.text.match(/^\[(?:(\d+):)?(\d+):(\d+)\]/);
+        if (tMatch && activeTabUrl.includes('youtube.com/watch')) {
+          const secs =
+            tMatch.length === 2
+              ? Number(tMatch[1])
+              : Number(tMatch[1] || 0) * 3600 + Number(tMatch[2] || 0) * 60 + Number(tMatch[3] || 0);
+          chrome.tabs.sendMessage(activeTabId, { type: 'MARKMIND_SEEK_YT', seconds: secs }).catch(() => {});
+          return;
+        }
+        chrome.tabs.sendMessage(activeTabId, { type: 'MARKMIND_SCROLL_TO', id: h.id }).catch(() => {});
+      });
+
+      const delBtn = dom('button', 'link-btn danger', 'Delete');
+      delBtn.addEventListener('click', async () => {
+        await deleteHighlight(activeTabUrl, h.id);
+        if (activeTabId !== undefined) {
+          chrome.tabs.sendMessage(activeTabId, { type: 'MARKMIND_REMOVE_DOM', id: h.id }).catch(() => {});
+        }
+        await refresh();
+      });
+
+      actions.append(tagSel, editBtn, jumpBtn, delBtn);
+      card.appendChild(actions);
+    }
 
     listEl.appendChild(card);
   }
@@ -304,11 +334,10 @@ function renderCollections(): void {
     selectedCollectionId = state.collections[0].id;
   }
 
-  selectEl.innerHTML = '';
+  selectEl.replaceChildren();
   for (const col of state.collections) {
-    const opt = document.createElement('option');
+    const opt = dom('option', undefined, col.name);
     opt.value = col.id;
-    opt.textContent = col.name;
     if (col.id === selectedCollectionId) opt.selected = true;
     selectEl.appendChild(opt);
   }
@@ -335,26 +364,24 @@ function renderCollections(): void {
     }
 
     if (matches.length === 0) {
-      listEl.innerHTML = `<div class="empty-state">No highlights across any saved pages match "${escapeHtml(vaultSearchQuery)}".</div>`;
+      listEl.replaceChildren(
+        dom('div', 'empty-state', `No highlights across any saved pages match "${vaultSearchQuery}".`)
+      );
       return;
     }
 
-    listEl.innerHTML = '';
+    listEl.replaceChildren();
     for (const { page, h } of matches) {
-      const card = document.createElement('div');
-      card.className = 'highlight-card';
+      const card = dom('div', 'highlight-card');
       card.dataset.color = h.color;
-      card.innerHTML = `
-        <div class="highlight-meta">
-          <span>${escapeHtml(page.title.slice(0, 34))}</span>
-          <button class="link-btn" data-open-url="${escapeHtml(page.url)}">Open ↗</button>
-        </div>
-        <div class="highlight-text">"${escapeHtml(h.text)}"</div>
-        ${h.note ? `<div class="highlight-note">📝 ${escapeHtml(h.note)}</div>` : ''}
-      `;
-      card.querySelector('[data-open-url]')?.addEventListener('click', () => {
-        chrome.tabs.create({ url: page.url });
-      });
+      const meta = dom('div', 'highlight-meta');
+      meta.appendChild(dom('span', undefined, page.title.slice(0, 34)));
+      const openBtn = dom('button', 'link-btn', 'Open ↗');
+      openBtn.addEventListener('click', () => chrome.tabs.create({ url: page.url }));
+      meta.appendChild(openBtn);
+      card.appendChild(meta);
+      card.appendChild(dom('div', 'highlight-text', `"${h.text}"`));
+      if (h.note) card.appendChild(dom('div', 'highlight-note', `📝 ${h.note}`));
       listEl.appendChild(card);
     }
     return;
@@ -362,26 +389,31 @@ function renderCollections(): void {
 
   const pages = getCollectionPages(selectedCollectionId);
   if (pages.length === 0) {
-    listEl.innerHTML = `<div class="empty-state">No pages assigned to this collection yet. Use the "Collection" dropdown in the Page tab to group multiple articles together.</div>`;
+    listEl.replaceChildren(
+      dom(
+        'div',
+        'empty-state',
+        'No pages assigned to this collection yet. Use the "Collection" dropdown in the Page tab to group multiple articles together.'
+      )
+    );
     return;
   }
 
-  listEl.innerHTML = '';
+  listEl.replaceChildren();
   for (const { page, highlights } of pages) {
-    const card = document.createElement('div');
-    card.className = 'highlight-card';
+    const card = dom('div', 'highlight-card');
     card.dataset.color = 'blue';
-    card.innerHTML = `
-      <div class="highlight-meta">
-        <span>${highlights.length} highlight${highlights.length === 1 ? '' : 's'}</span>
-        <button class="link-btn" data-open-url="${escapeHtml(page.url)}">Open ↗</button>
-      </div>
-      <div class="highlight-text"><strong>${escapeHtml(page.title)}</strong></div>
-      <div class="page-url">${escapeHtml(page.url)}</div>
-    `;
-    card.querySelector('[data-open-url]')?.addEventListener('click', () => {
-      chrome.tabs.create({ url: page.url });
-    });
+    const meta = dom('div', 'highlight-meta');
+    meta.appendChild(dom('span', undefined, `${highlights.length} highlight${highlights.length === 1 ? '' : 's'}`));
+    const openBtn = dom('button', 'link-btn', 'Open ↗');
+    openBtn.addEventListener('click', () => chrome.tabs.create({ url: page.url }));
+    meta.appendChild(openBtn);
+    card.appendChild(meta);
+
+    const titleWrap = dom('div', 'highlight-text');
+    titleWrap.appendChild(dom('strong', undefined, page.title));
+    card.appendChild(titleWrap);
+    card.appendChild(dom('div', 'page-url', page.url));
     listEl.appendChild(card);
   }
 }
@@ -434,7 +466,9 @@ function renderMindmap(): void {
   const canvas = document.getElementById('mindmap-canvas');
   if (!canvas) return;
   const tree = getCurrentMindmapTree();
-  canvas.innerHTML = renderMindmapSVG(tree, collapsedMindmapIds, true);
+  const svgDoc = new DOMParser().parseFromString(renderMindmapSVG(tree, collapsedMindmapIds, true), 'image/svg+xml');
+  const svgEl = document.importNode(svgDoc.documentElement, true);
+  canvas.replaceChildren(svgEl);
   applyTransform();
 
   canvas.querySelectorAll<SVGGElement>('.mm-node').forEach((nodeEl) => {
@@ -936,30 +970,33 @@ function bindEvents(): void {
 
     const draw = () => {
       const c = cards[idx];
-      box.innerHTML = `
-        <div class="flashcard-q">Q${idx + 1}: ${escapeHtml(c.q)}</div>
-        ${revealed ? `<div class="flashcard-a">${escapeHtml(c.a)}</div>` : ''}
-        <div class="flashcard-nav">
-          <button class="btn small secondary" data-fc="prev">← Prev</button>
-          <button class="btn small primary" data-fc="toggle">${revealed ? 'Hide' : 'Show Answer'}</button>
-          <span>${idx + 1} / ${cards.length}</span>
-          <button class="btn small secondary" data-fc="next">Next →</button>
-        </div>
-      `;
-      box.querySelector('[data-fc="toggle"]')?.addEventListener('click', () => {
-        revealed = !revealed;
-        draw();
-      });
-      box.querySelector('[data-fc="prev"]')?.addEventListener('click', () => {
+      const qEl = dom('div', 'flashcard-q', `Q${idx + 1}: ${c.q}`);
+      const nodes: HTMLElement[] = [qEl];
+      if (revealed) {
+        nodes.push(dom('div', 'flashcard-a', c.a));
+      }
+      const nav = dom('div', 'flashcard-nav');
+      const prevBtn = dom('button', 'btn small secondary', '← Prev');
+      prevBtn.addEventListener('click', () => {
         idx = (idx - 1 + cards.length) % cards.length;
         revealed = false;
         draw();
       });
-      box.querySelector('[data-fc="next"]')?.addEventListener('click', () => {
+      const toggleBtn = dom('button', 'btn small primary', revealed ? 'Hide' : 'Show Answer');
+      toggleBtn.addEventListener('click', () => {
+        revealed = !revealed;
+        draw();
+      });
+      const counter = dom('span', undefined, `${idx + 1} / ${cards.length}`);
+      const nextBtn = dom('button', 'btn small secondary', 'Next →');
+      nextBtn.addEventListener('click', () => {
         idx = (idx + 1) % cards.length;
         revealed = false;
         draw();
       });
+      nav.append(prevBtn, toggleBtn, counter, nextBtn);
+      nodes.push(nav);
+      box.replaceChildren(...nodes);
     };
     draw();
   };

@@ -181,7 +181,10 @@ function showNotePopover(highlight: Highlight, rect: DOMRect): void {
 
   const header = document.createElement('div');
   header.style.cssText = 'display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;';
-  header.innerHTML = `<strong style="font-size:12px;">MarkMind Note</strong>`;
+  const titleStrong = document.createElement('strong');
+  titleStrong.style.fontSize = '12px';
+  titleStrong.textContent = 'MarkMind Note';
+  header.appendChild(titleStrong);
 
   const closeBtn = document.createElement('button');
   closeBtn.textContent = '✕';
