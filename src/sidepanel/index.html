@@ -44,6 +44,7 @@
       <div class="quick-capture-bar">
         <input id="quick-capture-input" type="text" placeholder="Manual capture / PDF excerpt..." />
         <button id="btn-quick-capture" class="btn secondary">+ Save</button>
+        <button id="btn-extract-page" class="btn secondary" title="Auto-extract key points from this article">Quick Extract</button>
       </div>
 
       <div class="preset-row">
@@ -91,6 +92,11 @@
         <label for="active-collection-select">Active Collection:</label>
         <select id="active-collection-select"></select>
       </div>
+
+      <label class="auto-collect-row" style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);cursor:pointer;">
+        <input id="chk-auto-collect" type="checkbox" />
+        <span>Auto-collect new highlighted pages into this collection</span>
+      </label>
 
       <div class="preset-row">
         <select id="col-ai-preset" title="AI Prompt Preset">

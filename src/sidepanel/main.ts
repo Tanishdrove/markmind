@@ -23,6 +23,7 @@ import {
   loadAllData,
   normalizeUrl,
   saveAISettings,
+  saveAutoCollection,
   saveHighlight,
   saveTheme,
   togglePageCollection,
@@ -41,6 +42,7 @@ const collapsedMindmapIds = new Set<string>();
 let zoom = 0.85;
 let panX = 10;
 let panY = 10;
+let previewSampleMap = false;
 
 function showToast(msg: string): void {
   const el = document.getElementById('toast');
@@ -154,11 +156,23 @@ function renderCurrentPage(): void {
   }
 
   if (highlights.length === 0) {
-    listEl.innerHTML = `<div class="empty-state">${
-      allHighlights.length === 0
-        ? 'Select any text on this webpage to highlight (or press Alt+H), add notes (Alt+N), or build a mindmap.'
-        : 'No highlights match your current search/color filter.'
-    }</div>`;
+    if (allHighlights.length === 0) {
+      listEl.innerHTML = `
+        <div class="empty-state">
+          <strong>Quick Start</strong><br/>
+          1. Select any text on the page (or press <code>Alt+H</code> / <code>Alt+N</code>)<br/>
+          2. Or click <strong>Quick Extract</strong> above to pull key points automatically<br/>
+          3. Switch to <strong>Mindmap</strong> to visualize, quiz, or export<br/><br/>
+          <button id="btn-try-sample-map" class="btn small primary">Try Sample Mindmap →</button>
+        </div>
+      `;
+      document.getElementById('btn-try-sample-map')?.addEventListener('click', () => {
+        previewSampleMap = true;
+        switchTab('mindmap');
+      });
+    } else {
+      listEl.innerHTML = `<div class="empty-state">No highlights match your current search/color filter.</div>`;
+    }
     return;
   }
 
@@ -299,6 +313,11 @@ function renderCollections(): void {
     selectEl.appendChild(opt);
   }
 
+  const autoChk = document.getElementById('chk-auto-collect') as HTMLInputElement | null;
+  if (autoChk) {
+    autoChk.checked = Boolean(state.autoCollectionId && state.autoCollectionId === selectedCollectionId);
+  }
+
   const vq = vaultSearchQuery.toLowerCase().trim();
   if (vq) {
     const matches: { page: PageRecord; h: Highlight }[] = [];
@@ -372,6 +391,24 @@ function getCurrentMindmapTree() {
   const groupEl = document.getElementById('mindmap-groupby') as HTMLSelectElement | null;
   const scope = scopeEl?.value || 'page';
   const groupBy = (groupEl?.value || 'structure') as MindmapGroupBy;
+
+  if (previewSampleMap && (state.highlights[activeTabUrl]?.length ?? 0) === 0 && scope === 'page') {
+    previewSampleMap = false;
+    const samplePage: PageRecord = {
+      url: 'https://example.com/sample',
+      title: 'Sample: How MarkMind Works',
+      collectionIds: [],
+      headings: ['Capture', 'Synthesize'],
+      updatedAt: Date.now(),
+    };
+    const sampleItems: Highlight[] = [
+      { id: 's1', url: samplePage.url, text: 'Highlight quotes, code blocks, or tables on any webpage', color: 'yellow', heading: '1. Capture', prefix: '', suffix: '', createdAt: Date.now(), updatedAt: Date.now() },
+      { id: 's2', url: samplePage.url, text: 'Save YouTube [MM:SS] timestamps & snap video frames', color: 'blue', heading: '1. Capture', prefix: '', suffix: '', createdAt: Date.now(), updatedAt: Date.now() },
+      { id: 's3', url: samplePage.url, text: 'Group multiple tabs into one AI Context Pack', color: 'green', heading: '2. Synthesize', prefix: '', suffix: '', createdAt: Date.now(), updatedAt: Date.now() },
+      { id: 's4', url: samplePage.url, text: 'Chat with highlights, Quiz Me flashcards, or export HTML/PNG', color: 'pink', heading: '2. Synthesize', prefix: '', suffix: '', createdAt: Date.now(), updatedAt: Date.now() },
+    ];
+    return buildSinglePageMindmap(samplePage, sampleItems, groupBy);
+  }
 
   if (scope === 'collection') {
     const col: Collection =
@@ -699,6 +736,48 @@ function bindEvents(): void {
     if (input) input.value = '';
     await refresh();
     showToast('Saved excerpt');
+  });
+
+  document.getElementById('btn-extract-page')?.addEventListener('click', async () => {
+    if (activeTabId === undefined || !activeTabUrl) return;
+    try {
+      const res = (await chrome.tabs.sendMessage(activeTabId, { type: 'MARKMIND_EXTRACT_ARTICLE' })) as {
+        ok: boolean;
+        title?: string;
+        points?: { heading: string; text: string }[];
+      };
+      if (!res?.ok || !res.points?.length) {
+        showToast('No article paragraphs found on this page');
+        return;
+      }
+      for (const pt of res.points) {
+        await saveHighlight(
+          {
+            id: `mm-ext-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            url: activeTabUrl,
+            text: pt.text,
+            color: 'yellow',
+            heading: pt.heading,
+            prefix: '',
+            suffix: '',
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
+          },
+          { title: res.title || activeTabTitle }
+        );
+      }
+      await refresh();
+      showToast(`Extracted ${res.points.length} key points!`);
+    } catch {
+      showToast('Refresh this webpage tab first to extract key points');
+    }
+  });
+
+  document.getElementById('chk-auto-collect')?.addEventListener('change', async (e) => {
+    const checked = (e.target as HTMLInputElement).checked;
+    await saveAutoCollection(checked ? selectedCollectionId : undefined);
+    await refresh();
+    showToast(checked ? 'Auto-collect enabled for this collection' : 'Auto-collect turned off');
   });
 
   const AI_LAUNCH_URLS: Record<string, string> = {

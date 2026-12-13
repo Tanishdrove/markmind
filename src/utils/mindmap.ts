@@ -27,6 +27,19 @@ export interface PositionedNode {
   parentId?: string;
 }
 
+function toLeafNode(h: Highlight): MindmapNode {
+  const fullText = h.note ? `${h.text}\n\nNote: ${h.note}` : h.text;
+  return {
+    id: h.id,
+    label: truncate(h.text, 44),
+    sublabel: h.note ? truncate(h.note, 36) : undefined,
+    fullText,
+    url: h.url,
+    color: h.color,
+    children: [],
+  };
+}
+
 function groupHighlightsByColor(highlights: Highlight[]): MindmapNode[] {
   const byColor = new Map<HighlightColor, Highlight[]>();
   for (const h of highlights) {
@@ -38,14 +51,7 @@ function groupHighlightsByColor(highlights: Highlight[]): MindmapNode[] {
     id: `color-${color}`,
     label: COLOR_LABELS[color],
     color,
-    children: items.map((h) => ({
-      id: h.id,
-      label: truncate(h.text, 44),
-      sublabel: h.note ? truncate(h.note, 36) : undefined,
-      url: h.url,
-      color: h.color,
-      children: [],
-    })),
+    children: items.map(toLeafNode),
   }));
 }
 
@@ -61,14 +67,7 @@ function groupHighlightsByTag(highlights: Highlight[]): MindmapNode[] {
     id: `tag-${tag}`,
     label: TAG_LABELS[tag],
     color: tag === 'claim' ? 'yellow' : tag === 'evidence' ? 'green' : tag === 'counter' ? 'pink' : 'blue',
-    children: items.map((h) => ({
-      id: h.id,
-      label: truncate(h.text, 44),
-      sublabel: h.note ? truncate(h.note, 36) : undefined,
-      url: h.url,
-      color: h.color,
-      children: [],
-    })),
+    children: items.map(toLeafNode),
   }));
 }
 
@@ -96,14 +95,7 @@ export function buildSinglePageMindmap(
       id: `branch-${idx}`,
       label: truncate(heading, 34),
       color: 'heading',
-      children: items.map((h) => ({
-        id: h.id,
-        label: truncate(h.text, 44),
-        sublabel: h.note ? truncate(h.note, 36) : undefined,
-        url: h.url,
-        color: h.color,
-        children: [],
-      })),
+      children: items.map(toLeafNode),
     }));
   }
 
@@ -134,14 +126,7 @@ export function buildCollectionMindmap(
           sublabel: `${highlights.length} highlight${highlights.length === 1 ? '' : 's'}`,
           url: page.url,
           color: 'page',
-          children: highlights.map((h) => ({
-            id: h.id,
-            label: truncate(h.text, 44),
-            sublabel: h.note ? truncate(h.note, 36) : undefined,
-            url: h.url,
-            color: h.color,
-            children: [],
-          })),
+          children: highlights.map(toLeafNode),
         }));
 
   return {
@@ -248,8 +233,10 @@ export function renderMindmapSVG(
         : '';
 
       const urlAttr = item.node.url ? ` data-node-url="${escapeSvg(item.node.url)}"` : '';
+      const titleText = escapeSvg(item.node.fullText || item.node.label);
       return `
         <g class="mm-node" data-node-id="${escapeSvg(item.node.id)}"${urlAttr} style="cursor:pointer;">
+          <title>${titleText}</title>
           <rect x="${item.x}" y="${item.y}" width="${item.width}" height="${item.height}" rx="8" ry="8"
             fill="${style.fill}" stroke="${style.stroke}" stroke-width="1.6" />
           <text x="${item.x + 10}" y="${textY}" font-size="11.5" font-weight="600" fill="${style.text}" font-family="system-ui, sans-serif">${label}</text>

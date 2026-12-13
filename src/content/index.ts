@@ -506,6 +506,26 @@ function init(): void {
       })();
       return true;
     }
+    if (msg?.type === 'MARKMIND_EXTRACT_ARTICLE') {
+      const root = document.querySelector('article, main, [role="main"]') || document.body;
+      const blocks = Array.from(root?.querySelectorAll('h1, h2, h3, p, li') || []);
+      const points: { heading: string; text: string }[] = [];
+      let currentHeading = document.title || 'Overview';
+
+      for (const el of blocks) {
+        if (el.closest('nav, footer, aside, header, #markmind-toolbar, #markmind-note-popover')) continue;
+        const txt = el.textContent?.replace(/\s+/g, ' ').trim() || '';
+        if (txt.length < 3) continue;
+        if (/^H[1-3]$/.test(el.tagName)) {
+          currentHeading = txt;
+        } else if (txt.length >= 45 && txt.length <= 360) {
+          points.push({ heading: currentHeading, text: txt });
+        }
+        if (points.length >= 12) break;
+      }
+      sendResponse({ ok: points.length > 0, title: document.title, points });
+      return true;
+    }
     if (msg?.type === 'MARKMIND_CONTEXT_ACTION') {
       const sel = window.getSelection();
       if (sel && !sel.isCollapsed && sel.rangeCount > 0) {

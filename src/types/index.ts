@@ -44,6 +44,7 @@ export interface MindmapNode {
   id: string;
   label: string;
   sublabel?: string;
+  fullText?: string;
   url?: string;
   color?: HighlightColor | 'root' | 'page' | 'heading';
   children: MindmapNode[];
@@ -55,4 +56,5 @@ export interface StorageSchema {
   collections: Collection[];
   aiSettings: AISettings;
   theme: 'dark' | 'light';
+  autoCollectionId?: string;
 }

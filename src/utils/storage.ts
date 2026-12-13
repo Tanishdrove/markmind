@@ -42,13 +42,14 @@ function getStorageArea(): chrome.storage.LocalStorageArea {
 
 export async function loadAllData(): Promise<StorageSchema> {
   const area = getStorageArea();
-  const result = await area.get(['highlights', 'pages', 'collections', 'aiSettings', 'theme']);
+  const result = await area.get(['highlights', 'pages', 'collections', 'aiSettings', 'theme', 'autoCollectionId']);
   return {
     highlights: (result.highlights as StorageSchema['highlights']) ?? {},
     pages: (result.pages as StorageSchema['pages']) ?? {},
     collections: (result.collections as Collection[]) ?? DEFAULT_STORAGE.collections,
     aiSettings: (result.aiSettings as AISettings) ?? DEFAULT_STORAGE.aiSettings,
     theme: (result.theme as StorageSchema['theme']) ?? DEFAULT_STORAGE.theme,
+    autoCollectionId: (result.autoCollectionId as string | undefined) ?? undefined,
   };
 }
 
@@ -79,8 +80,14 @@ export async function saveHighlight(highlight: Highlight, pageMeta?: Partial<Pag
     updatedAt: Date.now(),
   };
 
+  const collectionIds = [...existingPage.collectionIds];
+  if (data.autoCollectionId && !collectionIds.includes(data.autoCollectionId)) {
+    collectionIds.push(data.autoCollectionId);
+  }
+
   data.pages[url] = {
     ...existingPage,
+    collectionIds,
     title: pageMeta?.title || existingPage.title,
     favicon: pageMeta?.favicon || existingPage.favicon,
     headings: pageMeta?.headings?.length ? pageMeta.headings : existingPage.headings,
@@ -154,6 +161,14 @@ export async function saveAISettings(aiSettings: AISettings): Promise<void> {
 
 export async function saveTheme(theme: 'dark' | 'light'): Promise<void> {
   await getStorageArea().set({ theme });
+}
+
+export async function saveAutoCollection(autoCollectionId: string | undefined): Promise<void> {
+  if (autoCollectionId) {
+    await getStorageArea().set({ autoCollectionId });
+  } else {
+    await getStorageArea().remove('autoCollectionId');
+  }
 }
 
 export async function importBackupData(rawJson: string): Promise<{ pages: number; highlights: number }> {
