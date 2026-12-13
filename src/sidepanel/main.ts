@@ -183,6 +183,7 @@ function renderCurrentPage(): void {
         </div>
       </div>
       <div class="highlight-text">"${escapeHtml(h.text)}"</div>
+      ${h.imageDataUrl ? `<img class="highlight-thumb" src="${escapeHtml(h.imageDataUrl)}" alt="Video frame capture" />` : ''}
       ${h.note && !isEditing ? `<div class="highlight-note">📝 ${escapeHtml(h.note)}</div>` : ''}
       ${
         isEditing
@@ -252,9 +253,22 @@ function renderCurrentPage(): void {
     });
 
     card.querySelector('[data-action="jump"]')?.addEventListener('click', () => {
-      if (activeTabId !== undefined) {
-        chrome.tabs.sendMessage(activeTabId, { type: 'MARKMIND_SCROLL_TO', id: h.id }).catch(() => {});
+      if (activeTabId === undefined) return;
+      const tMatch = h.note?.match(/[?&]t=(\d+)s?/) || h.text.match(/^\[(?:(\d+):)?(\d+):(\d+)\]/);
+      if (tMatch && activeTabUrl.includes('youtube.com/watch')) {
+        let secs = 0;
+        if (tMatch.length === 2) {
+          secs = Number(tMatch[1]);
+        } else {
+          const hrs = Number(tMatch[1] || 0);
+          const mins = Number(tMatch[2] || 0);
+          const s = Number(tMatch[3] || 0);
+          secs = hrs * 3600 + mins * 60 + s;
+        }
+        chrome.tabs.sendMessage(activeTabId, { type: 'MARKMIND_SEEK_YT', seconds: secs }).catch(() => {});
+        return;
       }
+      chrome.tabs.sendMessage(activeTabId, { type: 'MARKMIND_SCROLL_TO', id: h.id }).catch(() => {});
     });
 
     card.querySelector('[data-action="delete"]')?.addEventListener('click', async () => {
@@ -575,6 +589,78 @@ function bindEvents(): void {
     }
   });
 
+  document.getElementById('btn-yt-snap')?.addEventListener('click', async () => {
+    if (activeTabId === undefined) return;
+    const noteInput = document.getElementById('yt-note-input') as HTMLInputElement | null;
+    try {
+      const res = (await chrome.tabs.sendMessage(activeTabId, { type: 'MARKMIND_SNAP_YT_FRAME' })) as {
+        ok: boolean;
+        imageDataUrl?: string;
+        seconds?: number;
+        error?: string;
+      };
+      if (!res?.ok || !res.imageDataUrl) {
+        showToast(res?.error || 'Could not snap video frame');
+        return;
+      }
+      const secs = res.seconds ?? 0;
+      const stamp = formatTimestamp(secs);
+      const userNote = noteInput?.value.trim() || 'Video frame';
+      await saveHighlight(
+        {
+          id: `mm-snap-${Date.now()}`,
+          url: activeTabUrl,
+          text: `[${stamp}] ${userNote}`,
+          note: `${activeTabUrl}&t=${secs}s`,
+          imageDataUrl: res.imageDataUrl,
+          color: 'blue',
+          heading: 'YouTube Snapshots',
+          prefix: '',
+          suffix: '',
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        },
+        { title: activeTabTitle }
+      );
+      if (noteInput) noteInput.value = '';
+      await refresh();
+      showToast(`Captured frame at [${stamp}]`);
+    } catch {
+      showToast('Refresh YouTube tab to snap frame');
+    }
+  });
+
+  document.getElementById('btn-yt-transcript')?.addEventListener('click', async () => {
+    if (activeTabId === undefined) return;
+    showToast('Extracting transcript...');
+    try {
+      const res = (await chrome.tabs.sendMessage(activeTabId, { type: 'MARKMIND_GET_YT_TRANSCRIPT' })) as {
+        ok: boolean;
+        transcript?: string;
+        error?: string;
+      };
+      if (!res?.ok || !res.transcript) {
+        showToast(res?.error || 'Transcript unavailable');
+        return;
+      }
+      const md = `# ${activeTabTitle}\nSource: ${activeTabUrl}\n\n## Transcript\n${res.transcript}`;
+      await navigator.clipboard.writeText(md);
+      showToast('Transcript copied! Running AI...');
+      if (state.aiSettings.apiKey.trim()) {
+        switchTab('mindmap');
+        const outEl = document.getElementById('ai-output');
+        if (outEl) {
+          outEl.hidden = false;
+          outEl.textContent = 'Summarizing YouTube transcript...';
+          const summary = await runBYOKSynthesis(state.aiSettings, md.slice(0, 14000), 'summary');
+          outEl.textContent = summary;
+        }
+      }
+    } catch {
+      showToast('Refresh YouTube tab to grab transcript');
+    }
+  });
+
   document.getElementById('active-collection-select')?.addEventListener('change', (e) => {
     selectedCollectionId = (e.target as HTMLSelectElement).value;
     renderCollections();
@@ -748,9 +834,66 @@ function bindEvents(): void {
     copyText(buildTreeMermaid(), 'Copied Mermaid.js syntax!');
   });
 
+  const parseFlashcards = (raw: string): { q: string; a: string }[] => {
+    const blocks = raw.split(/\n{2,}/).map((b) => b.trim()).filter(Boolean);
+    const cards: { q: string; a: string }[] = [];
+    for (const block of blocks) {
+      const qMatch = block.match(/Q\d*:\s*([\s\S]*?)\n+(?:A|Answer):\s*([\s\S]*)/i);
+      if (qMatch) {
+        cards.push({ q: qMatch[1].trim(), a: qMatch[2].trim() });
+      }
+    }
+    return cards;
+  };
+
+  const renderFlashcards = (cards: { q: string; a: string }[]) => {
+    const box = document.getElementById('flashcard-box');
+    const outEl = document.getElementById('ai-output');
+    if (!box) return;
+    if (cards.length === 0) {
+      box.hidden = true;
+      return;
+    }
+    if (outEl) outEl.hidden = true;
+    box.hidden = false;
+    let idx = 0;
+    let revealed = false;
+
+    const draw = () => {
+      const c = cards[idx];
+      box.innerHTML = `
+        <div class="flashcard-q">Q${idx + 1}: ${escapeHtml(c.q)}</div>
+        ${revealed ? `<div class="flashcard-a">${escapeHtml(c.a)}</div>` : ''}
+        <div class="flashcard-nav">
+          <button class="btn small secondary" data-fc="prev">← Prev</button>
+          <button class="btn small primary" data-fc="toggle">${revealed ? 'Hide' : 'Show Answer'}</button>
+          <span>${idx + 1} / ${cards.length}</span>
+          <button class="btn small secondary" data-fc="next">Next →</button>
+        </div>
+      `;
+      box.querySelector('[data-fc="toggle"]')?.addEventListener('click', () => {
+        revealed = !revealed;
+        draw();
+      });
+      box.querySelector('[data-fc="prev"]')?.addEventListener('click', () => {
+        idx = (idx - 1 + cards.length) % cards.length;
+        revealed = false;
+        draw();
+      });
+      box.querySelector('[data-fc="next"]')?.addEventListener('click', () => {
+        idx = (idx + 1) % cards.length;
+        revealed = false;
+        draw();
+      });
+    };
+    draw();
+  };
+
   const handleAI = async (mode: 'summary' | 'mermaid' | 'quiz' | 'chat', question?: string) => {
     const outEl = document.getElementById('ai-output');
+    const fcBox = document.getElementById('flashcard-box');
     if (!outEl) return;
+    if (fcBox) fcBox.hidden = true;
     outEl.hidden = false;
     outEl.textContent = 'Thinking...';
     try {
@@ -761,7 +904,13 @@ function bindEvents(): void {
           : state.highlights[activeTabUrl] ?? [];
 
       if (mode === 'quiz' && !state.aiSettings.apiKey.trim()) {
-        outEl.textContent = generateOfflineQuiz(activeHighlights);
+        const offline = generateOfflineQuiz(activeHighlights);
+        const cards = parseFlashcards(offline);
+        if (cards.length > 0) {
+          renderFlashcards(cards);
+        } else {
+          outEl.textContent = offline;
+        }
         return;
       }
 
@@ -775,6 +924,13 @@ function bindEvents(): void {
           : formatSinglePageForAI(getCurrentPageRecord(), state.highlights[activeTabUrl] ?? [], 'markdown');
 
       const result = await runBYOKSynthesis(state.aiSettings, context, mode, question);
+      if (mode === 'quiz') {
+        const cards = parseFlashcards(result);
+        if (cards.length > 0) {
+          renderFlashcards(cards);
+          return;
+        }
+      }
       outEl.textContent = result;
     } catch (err) {
       outEl.textContent = err instanceof Error ? err.message : 'AI request failed.';

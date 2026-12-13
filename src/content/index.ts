@@ -423,6 +423,83 @@ function init(): void {
       });
       return true;
     }
+    if (msg?.type === 'MARKMIND_SEEK_YT' && typeof msg.seconds === 'number') {
+      const video = document.querySelector('video');
+      if (video) {
+        video.currentTime = msg.seconds;
+        video.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      sendResponse({ ok: Boolean(video) });
+      return true;
+    }
+    if (msg?.type === 'MARKMIND_SNAP_YT_FRAME') {
+      const video = document.querySelector('video');
+      if (!video || video.videoWidth === 0) {
+        sendResponse({ ok: false, error: 'No active video frame available.' });
+        return true;
+      }
+      try {
+        const scale = Math.min(1, 480 / video.videoWidth);
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(video.videoWidth * scale);
+        canvas.height = Math.round(video.videoHeight * scale);
+        const ctx = canvas.getContext('2d');
+        ctx?.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const imageDataUrl = canvas.toDataURL('image/jpeg', 0.72);
+        sendResponse({
+          ok: true,
+          imageDataUrl,
+          seconds: Math.floor(video.currentTime),
+        });
+      } catch {
+        sendResponse({ ok: false, error: 'Could not capture video frame.' });
+      }
+      return true;
+    }
+    if (msg?.type === 'MARKMIND_GET_YT_TRANSCRIPT') {
+      (async () => {
+        try {
+          const segments = Array.from(document.querySelectorAll('ytd-transcript-segment-renderer'));
+          if (segments.length > 0) {
+            const lines = segments.map((seg) => {
+              const t = seg.querySelector('.segment-timestamp')?.textContent?.trim() || '';
+              const txt = seg.querySelector('.segment-text')?.textContent?.replace(/\s+/g, ' ').trim() || '';
+              return t ? `[${t}] ${txt}` : txt;
+            });
+            sendResponse({ ok: true, transcript: lines.join('\n') });
+            return;
+          }
+
+          // Fallback: parse captionTracks from page script HTML
+          const html = document.documentElement.innerHTML;
+          const match = html.match(/"captionTracks":(\[.*?\])/);
+          if (!match) {
+            sendResponse({ ok: false, error: 'Open "Show transcript" on YouTube first, or video has no captions.' });
+            return;
+          }
+          const tracks = JSON.parse(match[1]) as Array<{ baseUrl: string; languageCode?: string }>;
+          const track = tracks.find((t) => t.languageCode?.startsWith('en')) || tracks[0];
+          if (!track?.baseUrl) {
+            sendResponse({ ok: false, error: 'No caption track found.' });
+            return;
+          }
+          const res = await fetch(track.baseUrl);
+          const xml = await res.text();
+          const doc = new DOMParser().parseFromString(xml, 'text/xml');
+          const texts = Array.from(doc.querySelectorAll('text')).map((el) => {
+            const start = Math.floor(Number(el.getAttribute('start') || 0));
+            const mm = String(Math.floor(start / 60)).padStart(2, '0');
+            const ss = String(start % 60).padStart(2, '0');
+            const clean = (el.textContent || '').replace(/\s+/g, ' ').trim();
+            return `[${mm}:${ss}] ${clean}`;
+          });
+          sendResponse({ ok: true, transcript: texts.join('\n') });
+        } catch {
+          sendResponse({ ok: false, error: 'Could not extract transcript. Try opening "Show transcript" on YouTube.' });
+        }
+      })();
+      return true;
+    }
     if (msg?.type === 'MARKMIND_CONTEXT_ACTION') {
       const sel = window.getSelection();
       if (sel && !sel.isCollapsed && sel.rangeCount > 0) {

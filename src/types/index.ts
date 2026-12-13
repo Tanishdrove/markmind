@@ -6,6 +6,7 @@ export interface Highlight {
   url: string;
   text: string;
   note?: string;
+  imageDataUrl?: string;
   color: HighlightColor;
   tag?: SemanticTag;
   heading?: string;

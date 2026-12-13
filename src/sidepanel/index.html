@@ -36,7 +36,9 @@
 
       <div id="yt-bar" class="yt-bar" hidden>
         <input id="yt-note-input" type="text" placeholder="Note at current YouTube timestamp..." />
-        <button id="btn-yt-timestamp" class="btn primary">+ Timestamp</button>
+        <button id="btn-yt-timestamp" class="btn small primary">+ Timestamp</button>
+        <button id="btn-yt-snap" class="btn small secondary" title="Capture current video frame">Snap Frame</button>
+        <button id="btn-yt-transcript" class="btn small secondary" title="Extract YouTube transcript for AI">Transcript → AI</button>
       </div>
 
       <div class="quick-capture-bar">
@@ -160,6 +162,7 @@
           <input id="ai-chat-input" type="text" placeholder="Ask a question grounded in your highlights..." />
           <button id="btn-ai-chat" class="btn small primary">Ask</button>
         </div>
+        <div id="flashcard-box" class="flashcard-box" hidden></div>
         <pre id="ai-output" class="ai-output" hidden></pre>
       </div>
     </section>
