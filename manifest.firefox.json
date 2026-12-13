@@ -14,7 +14,13 @@
   "browser_specific_settings": {
     "gecko": {
       "id": "markmind@extension.local",
-      "strict_min_version": "115.0"
+      "strict_min_version": "115.0",
+      "data_collection_permissions": {
+        "required": ["none"]
+      }
+    },
+    "gecko_android": {
+      "strict_min_version": "120.0"
     }
   },
   "action": {

@@ -38,5 +38,14 @@ chrome.contextMenus?.onClicked?.addListener((info, tab) => {
 chrome.action?.onClicked?.addListener((tab) => {
   if (chrome.sidePanel?.open && tab.windowId !== undefined) {
     chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => {});
+    return;
   }
+  const g = globalThis as unknown as { browser?: { sidebarAction?: { open?: () => Promise<void> } } };
+  if (g.browser?.sidebarAction?.open) {
+    g.browser.sidebarAction.open().catch(() => {
+      chrome.tabs.create({ url: chrome.runtime.getURL('src/sidepanel/index.html') });
+    });
+    return;
+  }
+  chrome.tabs.create({ url: chrome.runtime.getURL('src/sidepanel/index.html') });
 });
