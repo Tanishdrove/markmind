@@ -1,0 +1,42 @@
+{
+  "manifest_version": 3,
+  "name": "MarkMind — Web Highlighter, AI Context & Mindmap",
+  "version": "1.0.0",
+  "description": "Highlight any webpage, organize multi-page collections, export clean AI prompts, and generate interactive mindmaps.",
+  "permissions": ["storage", "activeTab", "sidePanel", "contextMenus"],
+  "host_permissions": [
+    "https://generativelanguage.googleapis.com/*",
+    "https://api.openai.com/*",
+    "https://api.anthropic.com/*",
+    "https://api.deepseek.com/*",
+    "https://integrate.api.nvidia.com/*",
+    "https://api.lemonsqueezy.com/*"
+  ],
+  "action": {
+    "default_title": "Open MarkMind",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "side_panel": {
+    "default_path": "src/sidepanel/index.html"
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MarkMind — Highlighter, AI Context & Mindmap</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="logo-dot"></span>
+        <h1>MarkMind</h1>
+      </div>
+      <div class="tabs" role="tablist">
+        <button class="tab-btn active" data-tab="page">Page</button>
+        <button class="tab-btn" data-tab="collections">Collections</button>
+        <button class="tab-btn" data-tab="mindmap">Mindmap</button>
+        <button class="tab-btn" data-tab="settings" title="AI Settings">⚙</button>
+      </div>
+    </header>
+
+    <div id="toast" class="toast" hidden></div>
+
+    <!-- TAB 1: CURRENT PAGE -->
+    <section id="tab-page" class="tab-panel active">
+      <div class="page-header">
+        <div class="page-title" id="current-page-title">Loading active tab...</div>
+        <div class="page-url" id="current-page-url"></div>
+        <div class="collection-assign">
+          <label for="page-collection-select">Collection:</label>
+          <select id="page-collection-select"></select>
+        </div>
+      </div>
+
+      <div id="yt-bar" class="yt-bar" hidden>
+        <input id="yt-note-input" type="text" placeholder="Note at current YouTube timestamp..." />
+        <button id="btn-yt-timestamp" class="btn primary">+ Timestamp</button>
+      </div>
+
+      <div class="quick-capture-bar">
+        <input id="quick-capture-input" type="text" placeholder="Manual capture / PDF excerpt..." />
+        <button id="btn-quick-capture" class="btn secondary">+ Save</button>
+      </div>
+
+      <div class="preset-row">
+        <select id="page-ai-preset" title="AI Prompt Preset">
+          <option value="raw">Preset: Clean Markdown</option>
+          <option value="actions">Preset: Takeaways &amp; Blind Spots</option>
+          <option value="study">Preset: Study Guide &amp; Flashcards</option>
+          <option value="obsidian">Preset: Obsidian Note (.md)</option>
+        </select>
+        <button id="btn-copy-page-md" class="btn primary">Copy AI</button>
+        <button id="btn-copy-page-xml" class="btn secondary">XML</button>
+        <button id="btn-page-mindmap" class="btn secondary">Map →</button>
+      </div>
+
+      <div class="ai-launcher-row">
+        <span class="muted">Send to:</span>
+        <button class="btn small secondary" data-launch-ai="chatgpt" data-launch-scope="page">ChatGPT ↗</button>
+        <button class="btn small secondary" data-launch-ai="claude" data-launch-scope="page">Claude ↗</button>
+        <button class="btn small secondary" data-launch-ai="gemini" data-launch-scope="page">Gemini ↗</button>
+        <button class="btn small secondary" data-launch-ai="perplexity" data-launch-scope="page">Perplexity ↗</button>
+      </div>
+
+      <div class="filter-row">
+        <input id="page-search-input" type="text" placeholder="Filter highlights or notes..." />
+        <select id="page-color-filter" title="Filter by color">
+          <option value="all">All Colors</option>
+          <option value="yellow">Yellow (Key Idea)</option>
+          <option value="green">Green (Action)</option>
+          <option value="blue">Blue (Reference)</option>
+          <option value="pink">Pink (Question)</option>
+        </select>
+      </div>
+
+      <div id="page-highlights-list" class="highlights-list"></div>
+    </section>
+
+    <!-- TAB 2: MULTI-PAGE COLLECTIONS -->
+    <section id="tab-collections" class="tab-panel">
+      <div class="collection-creator">
+        <input id="new-collection-name" type="text" placeholder="New collection (e.g. Kubernetes Notes)..." />
+        <button id="btn-create-collection" class="btn primary">+ Add</button>
+      </div>
+
+      <div class="collection-selector-row">
+        <label for="active-collection-select">Active Collection:</label>
+        <select id="active-collection-select"></select>
+      </div>
+
+      <div class="preset-row">
+        <select id="col-ai-preset" title="AI Prompt Preset">
+          <option value="raw">Preset: Clean Markdown</option>
+          <option value="compare">Preset: Compare &amp; Contradictions</option>
+          <option value="actions">Preset: Takeaways &amp; Blind Spots</option>
+          <option value="study">Preset: Study Guide &amp; Flashcards</option>
+          <option value="obsidian">Preset: Obsidian Note (.md)</option>
+        </select>
+        <button id="btn-copy-col-md" class="btn primary">Copy All AI</button>
+        <button id="btn-copy-col-xml" class="btn secondary">XML</button>
+        <button id="btn-col-mindmap" class="btn secondary">Map →</button>
+      </div>
+
+      <div class="ai-launcher-row">
+        <span class="muted">Send all to:</span>
+        <button class="btn small secondary" data-launch-ai="chatgpt" data-launch-scope="collection">ChatGPT ↗</button>
+        <button class="btn small secondary" data-launch-ai="claude" data-launch-scope="collection">Claude ↗</button>
+        <button class="btn small secondary" data-launch-ai="gemini" data-launch-scope="collection">Gemini ↗</button>
+        <button class="btn small secondary" data-launch-ai="perplexity" data-launch-scope="collection">Perplexity ↗</button>
+      </div>
+
+      <div class="vault-search-box">
+        <input id="vault-search-input" type="text" placeholder="Search all highlights &amp; notes across every page..." />
+      </div>
+
+      <div id="collection-pages-list" class="highlights-list"></div>
+    </section>
+
+    <!-- TAB 3: INTERACTIVE MINDMAP & AI SYNTHESIS -->
+    <section id="tab-mindmap" class="tab-panel">
+      <div class="mindmap-controls">
+        <select id="mindmap-scope">
+          <option value="page">Current Page</option>
+          <option value="collection">Active Collection</option>
+        </select>
+        <select id="mindmap-groupby" title="Group nodes by">
+          <option value="structure">By Page / Heading</option>
+          <option value="color">By Color / Theme</option>
+        </select>
+        <button id="btn-zoom-in" class="btn icon" title="Zoom In">+</button>
+        <button id="btn-zoom-out" class="btn icon" title="Zoom Out">−</button>
+        <button id="btn-zoom-fit" class="btn icon" title="Fit to Screen">Fit</button>
+        <button id="btn-expand-mindmap" class="btn icon" title="Open Full-Tab Mindmap">↗</button>
+      </div>
+
+      <div id="mindmap-viewport" class="mindmap-viewport">
+        <div id="mindmap-canvas" class="mindmap-canvas"></div>
+      </div>
+
+      <div class="action-bar">
+        <button id="btn-export-svg" class="btn secondary">Export SVG</button>
+        <button id="btn-export-png" class="btn secondary">Export PNG</button>
+        <button id="btn-copy-mermaid" class="btn primary">Copy Mermaid.js</button>
+      </div>
+
+      <div class="ai-synth-box">
+        <div class="ai-synth-header">
+          <span>AI Synthesis (Optional BYOK)</span>
+          <div class="ai-synth-btns">
+            <button id="btn-ai-summary" class="btn small primary">Summarize</button>
+            <button id="btn-ai-mermaid" class="btn small secondary">AI Mermaid</button>
+          </div>
+        </div>
+        <pre id="ai-output" class="ai-output" hidden></pre>
+      </div>
+    </section>
+
+    <!-- TAB 4: SETTINGS -->
+    <section id="tab-settings" class="tab-panel">
+      <div class="settings-card">
+        <h2>AI Settings (Bring Your Own Key)</h2>
+        <p class="muted">Keys are stored strictly locally in your browser. Leave blank to use 100% offline mindmaps &amp; AI prompt copy.</p>
+
+        <label class="field">
+          <span>Provider</span>
+          <select id="ai-provider">
+            <option value="gemini">Google Gemini</option>
+            <option value="openai">OpenAI (ChatGPT)</option>
+            <option value="claude">Anthropic Claude</option>
+            <option value="deepseek">DeepSeek</option>
+            <option value="nvidia">NVIDIA NIM</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <span>Model</span>
+          <input id="ai-model" type="text" placeholder="e.g. gemini-2.0-flash, claude-3-5-sonnet-latest, deepseek-chat" />
+        </label>
+
+        <label class="field">
+          <span>API Key</span>
+          <input id="ai-key" type="password" placeholder="Paste API key..." />
+        </label>
+
+        <button id="btn-save-settings" class="btn primary">Save Settings</button>
+      </div>
+
+      <div class="settings-card">
+        <h2>Appearance &amp; Backup</h2>
+        <label class="field">
+          <span>Theme</span>
+          <select id="theme-select">
+            <option value="dark">Dark Mode</option>
+            <option value="light">Light Mode</option>
+          </select>
+        </label>
+        <div class="action-bar">
+          <button id="btn-export-backup" class="btn secondary">Export Backup (.json)</button>
+          <button id="btn-import-backup" class="btn secondary">Import Backup</button>
+          <input id="import-backup-file" type="file" accept=".json,application/json" hidden />
+        </div>
+      </div>
+
+      <div class="settings-card">
+        <h2>MarkMind Pro License</h2>
+        <p class="muted" id="license-status-text">Plan: Free (Local highlights, mindmaps &amp; Markdown export included)</p>
+        <label class="field">
+          <span>Lemon Squeezy License Key</span>
+          <input id="license-key-input" type="text" placeholder="XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX" />
+        </label>
+        <button id="btn-activate-license" class="btn primary">Activate / Validate Key</button>
+      </div>
+
+      <div class="settings-card">
+        <h2>Keyboard Shortcuts</h2>
+        <p class="muted">Select text on any webpage and press:</p>
+        <ul class="shortcut-list">
+          <li><code>Alt + H</code> — Highlight selection</li>
+          <li><code>Alt + N</code> — Highlight + add note</li>
+          <li><code>Alt + C</code> — Copy selection as AI snippet</li>
+        </ul>
+      </div>
+    </section>
+  </div>
+
+  <script type="module" src="./main.ts"></script>
+</body>
+</html>

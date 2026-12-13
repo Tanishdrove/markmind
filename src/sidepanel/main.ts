@@ -1,0 +1,876 @@
+import { AIProvider, Collection, Highlight, HighlightColor, PageRecord, StorageSchema } from '../types/index.js';
+import {
+  AIPromptPreset,
+  applyAIPromptPreset,
+  DEFAULT_PROVIDER_MODELS,
+  formatCollectionForAI,
+  formatSinglePageForAI,
+  generateMermaidMindmap,
+  runBYOKSynthesis,
+} from '../utils/aiExport.js';
+import {
+  buildCollectionMindmap,
+  buildSinglePageMindmap,
+  MindmapGroupBy,
+  renderMindmapSVG,
+} from '../utils/mindmap.js';
+import { validateLemonSqueezyKey } from '../utils/license.js';
+import {
+  createCollection,
+  deleteHighlight,
+  importBackupData,
+  loadAllData,
+  normalizeUrl,
+  saveAISettings,
+  saveHighlight,
+  saveLicense,
+  saveTheme,
+  togglePageCollection,
+} from '../utils/storage.js';
+
+let state: StorageSchema;
+let activeTabUrl = '';
+let activeTabTitle = '';
+let activeTabId: number | undefined;
+let selectedCollectionId = '';
+let editingHighlightId: string | null = null;
+let searchQuery = '';
+let vaultSearchQuery = '';
+let colorFilter: HighlightColor | 'all' = 'all';
+const collapsedMindmapIds = new Set<string>();
+let zoom = 0.85;
+let panX = 10;
+let panY = 10;
+
+function showToast(msg: string): void {
+  const el = document.getElementById('toast');
+  if (!el) return;
+  el.textContent = msg;
+  el.hidden = false;
+  setTimeout(() => {
+    el.hidden = true;
+  }, 2200);
+}
+
+async function getActiveTabInfo(): Promise<void> {
+  const params = new URLSearchParams(window.location.search);
+  const overrideUrl = params.get('url');
+  if (overrideUrl) {
+    activeTabUrl = normalizeUrl(overrideUrl);
+    activeTabTitle = state?.pages[activeTabUrl]?.title || activeTabUrl;
+    return;
+  }
+
+  const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+  const tab = tabs[0];
+  if (!tab?.url) return;
+  activeTabId = tab.id;
+  activeTabUrl = normalizeUrl(tab.url);
+  activeTabTitle = tab.title || activeTabUrl;
+}
+
+function getCurrentPageRecord(): PageRecord {
+  return (
+    state.pages[activeTabUrl] ?? {
+      url: activeTabUrl,
+      title: activeTabTitle || activeTabUrl,
+      collectionIds: [],
+      headings: [],
+      updatedAt: Date.now(),
+    }
+  );
+}
+
+function getCollectionPages(collectionId: string): { page: PageRecord; highlights: Highlight[] }[] {
+  return Object.values(state.pages)
+    .filter((p) => p.collectionIds.includes(collectionId))
+    .map((page) => ({
+      page,
+      highlights: state.highlights[page.url] ?? [],
+    }));
+}
+
+function renderTabs(): void {
+  document.querySelectorAll<HTMLButtonElement>('.tab-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = btn.dataset.tab;
+      document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+      document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById(`tab-${target}`)?.classList.add('active');
+      if (target === 'mindmap') renderMindmap();
+    });
+  });
+}
+
+function switchTab(name: string): void {
+  const btn = document.querySelector<HTMLButtonElement>(`.tab-btn[data-tab="${name}"]`);
+  btn?.click();
+}
+
+function formatTimestamp(seconds: number): string {
+  const hrs = Math.floor(seconds / 3600);
+  const mins = Math.floor((seconds % 3600) / 60);
+  const secs = seconds % 60;
+  const mm = String(mins).padStart(2, '0');
+  const ss = String(secs).padStart(2, '0');
+  return hrs > 0 ? `${hrs}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+function renderCurrentPage(): void {
+  const titleEl = document.getElementById('current-page-title');
+  const urlEl = document.getElementById('current-page-url');
+  const selectEl = document.getElementById('page-collection-select') as HTMLSelectElement | null;
+  const listEl = document.getElementById('page-highlights-list');
+  const ytBar = document.getElementById('yt-bar');
+  if (!titleEl || !urlEl || !selectEl || !listEl) return;
+
+  if (ytBar) {
+    ytBar.hidden = !activeTabUrl.includes('youtube.com/watch');
+  }
+
+  const page = getCurrentPageRecord();
+  const allHighlights = state.highlights[activeTabUrl] ?? [];
+  const q = searchQuery.toLowerCase().trim();
+  const highlights = allHighlights.filter((h) => {
+    if (colorFilter !== 'all' && h.color !== colorFilter) return false;
+    if (!q) return true;
+    return (
+      h.text.toLowerCase().includes(q) ||
+      (h.note || '').toLowerCase().includes(q) ||
+      (h.heading || '').toLowerCase().includes(q)
+    );
+  });
+
+  titleEl.textContent = page.title || 'No active webpage';
+  urlEl.textContent = page.url || '';
+
+  selectEl.innerHTML = `<option value="">-- Assign to Collection --</option>`;
+  for (const col of state.collections) {
+    const opt = document.createElement('option');
+    opt.value = col.id;
+    opt.textContent = page.collectionIds.includes(col.id) ? `✓ ${col.name}` : col.name;
+    selectEl.appendChild(opt);
+  }
+
+  if (highlights.length === 0) {
+    listEl.innerHTML = `<div class="empty-state">${
+      allHighlights.length === 0
+        ? 'Select any text on this webpage to highlight (or press Alt+H), add notes (Alt+N), or build a mindmap.'
+        : 'No highlights match your current search/color filter.'
+    }</div>`;
+    return;
+  }
+
+  listEl.innerHTML = '';
+  for (const h of highlights) {
+    const card = document.createElement('div');
+    card.className = 'highlight-card';
+    card.dataset.color = h.color;
+
+    const isEditing = editingHighlightId === h.id;
+
+    card.innerHTML = `
+      <div class="highlight-meta">
+        <span>${escapeHtml(h.heading || 'Page Highlight')}</span>
+        <div class="color-dots">
+          <button class="color-dot yellow" data-set-color="yellow" title="Key Idea"></button>
+          <button class="color-dot green" data-set-color="green" title="Action"></button>
+          <button class="color-dot blue" data-set-color="blue" title="Reference"></button>
+          <button class="color-dot pink" data-set-color="pink" title="Question"></button>
+        </div>
+      </div>
+      <div class="highlight-text">"${escapeHtml(h.text)}"</div>
+      ${h.note && !isEditing ? `<div class="highlight-note">📝 ${escapeHtml(h.note)}</div>` : ''}
+      ${
+        isEditing
+          ? `<div class="inline-editor">
+              <textarea placeholder="Write your note...">${escapeHtml(h.note || '')}</textarea>
+              <div class="highlight-actions">
+                <button class="link-btn" data-action="cancel-edit">Cancel</button>
+                <button class="btn small primary" data-action="save-edit">Save</button>
+              </div>
+            </div>`
+          : `<div class="highlight-actions">
+              <button class="link-btn" data-action="edit">${h.note ? 'Edit Note' : '+ Note'}</button>
+              <button class="link-btn" data-action="jump">Jump</button>
+              <button class="link-btn danger" data-action="delete">Delete</button>
+            </div>`
+      }
+    `;
+
+    card.querySelectorAll<HTMLButtonElement>('[data-set-color]').forEach((dot) => {
+      dot.addEventListener('click', async () => {
+        const newColor = dot.dataset.setColor as HighlightColor;
+        await saveHighlight({ ...h, color: newColor });
+        if (activeTabId !== undefined) {
+          chrome.tabs
+            .sendMessage(activeTabId, { type: 'MARKMIND_UPDATE_DOM', id: h.id, color: newColor, note: h.note })
+            .catch(() => {});
+        }
+        await refresh();
+      });
+    });
+
+    card.querySelector('[data-action="edit"]')?.addEventListener('click', () => {
+      editingHighlightId = h.id;
+      renderCurrentPage();
+    });
+
+    card.querySelector('[data-action="cancel-edit"]')?.addEventListener('click', () => {
+      editingHighlightId = null;
+      renderCurrentPage();
+    });
+
+    card.querySelector('[data-action="save-edit"]')?.addEventListener('click', async () => {
+      const textarea = card.querySelector('textarea');
+      const note = textarea?.value.trim() || '';
+      await saveHighlight({ ...h, note });
+      if (activeTabId !== undefined) {
+        chrome.tabs
+          .sendMessage(activeTabId, { type: 'MARKMIND_UPDATE_DOM', id: h.id, color: h.color, note })
+          .catch(() => {});
+      }
+      editingHighlightId = null;
+      await refresh();
+      showToast('Note saved');
+    });
+
+    card.querySelector('[data-action="jump"]')?.addEventListener('click', () => {
+      if (activeTabId !== undefined) {
+        chrome.tabs.sendMessage(activeTabId, { type: 'MARKMIND_SCROLL_TO', id: h.id }).catch(() => {});
+      }
+    });
+
+    card.querySelector('[data-action="delete"]')?.addEventListener('click', async () => {
+      await deleteHighlight(activeTabUrl, h.id);
+      if (activeTabId !== undefined) {
+        chrome.tabs.sendMessage(activeTabId, { type: 'MARKMIND_REMOVE_DOM', id: h.id }).catch(() => {});
+      }
+      await refresh();
+    });
+
+    listEl.appendChild(card);
+  }
+}
+
+function renderCollections(): void {
+  const selectEl = document.getElementById('active-collection-select') as HTMLSelectElement | null;
+  const listEl = document.getElementById('collection-pages-list');
+  if (!selectEl || !listEl) return;
+
+  if (!selectedCollectionId && state.collections.length > 0) {
+    selectedCollectionId = state.collections[0].id;
+  }
+
+  selectEl.innerHTML = '';
+  for (const col of state.collections) {
+    const opt = document.createElement('option');
+    opt.value = col.id;
+    opt.textContent = col.name;
+    if (col.id === selectedCollectionId) opt.selected = true;
+    selectEl.appendChild(opt);
+  }
+
+  const vq = vaultSearchQuery.toLowerCase().trim();
+  if (vq) {
+    const matches: { page: PageRecord; h: Highlight }[] = [];
+    for (const [url, list] of Object.entries(state.highlights)) {
+      const page = state.pages[url] ?? { url, title: url, collectionIds: [], headings: [], updatedAt: Date.now() };
+      for (const h of list) {
+        if (
+          h.text.toLowerCase().includes(vq) ||
+          (h.note || '').toLowerCase().includes(vq) ||
+          page.title.toLowerCase().includes(vq)
+        ) {
+          matches.push({ page, h });
+        }
+      }
+    }
+
+    if (matches.length === 0) {
+      listEl.innerHTML = `<div class="empty-state">No highlights across any saved pages match "${escapeHtml(vaultSearchQuery)}".</div>`;
+      return;
+    }
+
+    listEl.innerHTML = '';
+    for (const { page, h } of matches) {
+      const card = document.createElement('div');
+      card.className = 'highlight-card';
+      card.dataset.color = h.color;
+      card.innerHTML = `
+        <div class="highlight-meta">
+          <span>${escapeHtml(page.title.slice(0, 34))}</span>
+          <button class="link-btn" data-open-url="${escapeHtml(page.url)}">Open ↗</button>
+        </div>
+        <div class="highlight-text">"${escapeHtml(h.text)}"</div>
+        ${h.note ? `<div class="highlight-note">📝 ${escapeHtml(h.note)}</div>` : ''}
+      `;
+      card.querySelector('[data-open-url]')?.addEventListener('click', () => {
+        chrome.tabs.create({ url: page.url });
+      });
+      listEl.appendChild(card);
+    }
+    return;
+  }
+
+  const pages = getCollectionPages(selectedCollectionId);
+  if (pages.length === 0) {
+    listEl.innerHTML = `<div class="empty-state">No pages assigned to this collection yet. Use the "Collection" dropdown in the Page tab to group multiple articles together.</div>`;
+    return;
+  }
+
+  listEl.innerHTML = '';
+  for (const { page, highlights } of pages) {
+    const card = document.createElement('div');
+    card.className = 'highlight-card';
+    card.dataset.color = 'blue';
+    card.innerHTML = `
+      <div class="highlight-meta">
+        <span>${highlights.length} highlight${highlights.length === 1 ? '' : 's'}</span>
+        <button class="link-btn" data-open-url="${escapeHtml(page.url)}">Open ↗</button>
+      </div>
+      <div class="highlight-text"><strong>${escapeHtml(page.title)}</strong></div>
+      <div class="page-url">${escapeHtml(page.url)}</div>
+    `;
+    card.querySelector('[data-open-url]')?.addEventListener('click', () => {
+      chrome.tabs.create({ url: page.url });
+    });
+    listEl.appendChild(card);
+  }
+}
+
+function getCurrentMindmapTree() {
+  const scopeEl = document.getElementById('mindmap-scope') as HTMLSelectElement | null;
+  const groupEl = document.getElementById('mindmap-groupby') as HTMLSelectElement | null;
+  const scope = scopeEl?.value || 'page';
+  const groupBy = (groupEl?.value || 'structure') as MindmapGroupBy;
+
+  if (scope === 'collection') {
+    const col: Collection =
+      state.collections.find((c) => c.id === selectedCollectionId) ?? {
+        id: 'empty',
+        name: 'Collection',
+        createdAt: Date.now(),
+      };
+    return buildCollectionMindmap(col, getCollectionPages(col.id), groupBy);
+  }
+
+  return buildSinglePageMindmap(getCurrentPageRecord(), state.highlights[activeTabUrl] ?? [], groupBy);
+}
+
+function applyTransform(): void {
+  const canvas = document.getElementById('mindmap-canvas');
+  if (canvas) {
+    canvas.style.transform = `translate(${panX}px, ${panY}px) scale(${zoom})`;
+  }
+}
+
+function renderMindmap(): void {
+  const canvas = document.getElementById('mindmap-canvas');
+  if (!canvas) return;
+  const tree = getCurrentMindmapTree();
+  const showWatermark = state?.license?.status !== 'pro';
+  canvas.innerHTML = renderMindmapSVG(tree, collapsedMindmapIds, showWatermark);
+  applyTransform();
+
+  canvas.querySelectorAll<SVGGElement>('.mm-node').forEach((nodeEl) => {
+    nodeEl.addEventListener('click', () => {
+      const id = nodeEl.getAttribute('data-node-id');
+      const nodeUrl = nodeEl.getAttribute('data-node-url');
+      if (!id || id === 'root') return;
+
+      if (id.startsWith('branch-') || id.startsWith('page-') || id.startsWith('color-')) {
+        if (collapsedMindmapIds.has(id)) {
+          collapsedMindmapIds.delete(id);
+        } else {
+          collapsedMindmapIds.add(id);
+        }
+        renderMindmap();
+        return;
+      }
+
+      if (nodeUrl && normalizeUrl(nodeUrl) === activeTabUrl && activeTabId !== undefined) {
+        chrome.tabs.sendMessage(activeTabId, { type: 'MARKMIND_SCROLL_TO', id }).catch(() => {});
+        showToast('Jumped to highlight');
+      } else if (nodeUrl) {
+        chrome.tabs.create({ url: nodeUrl });
+      }
+    });
+  });
+}
+
+function setupPanAndZoom(): void {
+  const viewport = document.getElementById('mindmap-viewport');
+  if (!viewport) return;
+
+  let dragging = false;
+  let startX = 0;
+  let startY = 0;
+
+  viewport.addEventListener('mousedown', (e) => {
+    if ((e.target as Element)?.closest('.mm-node')) return;
+    dragging = true;
+    startX = e.clientX - panX;
+    startY = e.clientY - panY;
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (!dragging) return;
+    panX = e.clientX - startX;
+    panY = e.clientY - startY;
+    applyTransform();
+  });
+
+  window.addEventListener('mouseup', () => {
+    dragging = false;
+  });
+
+  viewport.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 0.1 : -0.1;
+      zoom = Math.min(2.4, Math.max(0.35, zoom + delta));
+      applyTransform();
+    },
+    { passive: false }
+  );
+
+  document.getElementById('btn-zoom-in')?.addEventListener('click', () => {
+    zoom = Math.min(2.4, zoom + 0.15);
+    applyTransform();
+  });
+  document.getElementById('btn-zoom-out')?.addEventListener('click', () => {
+    zoom = Math.max(0.35, zoom - 0.15);
+    applyTransform();
+  });
+  document.getElementById('btn-zoom-fit')?.addEventListener('click', () => {
+    const svg = document.querySelector<SVGSVGElement>('#mindmap-canvas svg');
+    if (!svg) return;
+    const svgW = Number(svg.getAttribute('width')) || 600;
+    const svgH = Number(svg.getAttribute('height')) || 400;
+    const vw = viewport.clientWidth || 340;
+    const vh = viewport.clientHeight || 260;
+    zoom = Math.min(1.4, Math.max(0.25, Math.min((vw - 16) / svgW, (vh - 16) / svgH)));
+    panX = Math.max(8, (vw - svgW * zoom) / 2);
+    panY = Math.max(8, (vh - svgH * zoom) / 2);
+    applyTransform();
+  });
+}
+
+function renderSettings(): void {
+  const providerEl = document.getElementById('ai-provider') as HTMLSelectElement | null;
+  const modelEl = document.getElementById('ai-model') as HTMLInputElement | null;
+  const keyEl = document.getElementById('ai-key') as HTMLInputElement | null;
+  const themeEl = document.getElementById('theme-select') as HTMLSelectElement | null;
+  const licenseInput = document.getElementById('license-key-input') as HTMLInputElement | null;
+  const licenseStatus = document.getElementById('license-status-text');
+  if (!providerEl || !modelEl || !keyEl) return;
+
+  providerEl.value = state.aiSettings.provider;
+  modelEl.value = state.aiSettings.model;
+  keyEl.value = state.aiSettings.apiKey;
+
+  document.body.dataset.theme = state.theme || 'dark';
+  if (themeEl) themeEl.value = state.theme || 'dark';
+
+  if (licenseInput) licenseInput.value = state.license?.key || '';
+  if (licenseStatus) {
+    licenseStatus.textContent =
+      state.license?.status === 'pro'
+        ? 'Plan: MarkMind Pro (Active — watermark-free exports unlocked)'
+        : 'Plan: Free (Local highlights, mindmaps & Markdown export included)';
+  }
+}
+
+async function copyText(text: string, message: string): Promise<void> {
+  await navigator.clipboard.writeText(text);
+  showToast(message);
+}
+
+function downloadBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function buildTreeMermaid(): string {
+  const tree = getCurrentMindmapTree();
+  const branches = tree.children.map((c) => ({
+    title: c.label,
+    items: c.children.map((leaf) => leaf.label),
+  }));
+  return generateMermaidMindmap(tree.label, branches);
+}
+
+function bindEvents(): void {
+  document.getElementById('page-collection-select')?.addEventListener('change', async (e) => {
+    const val = (e.target as HTMLSelectElement).value;
+    if (!val || !activeTabUrl) return;
+    await togglePageCollection(activeTabUrl, val, activeTabTitle);
+    await refresh();
+    showToast('Updated page collection');
+  });
+
+  document.getElementById('page-search-input')?.addEventListener('input', (e) => {
+    searchQuery = (e.target as HTMLInputElement).value;
+    renderCurrentPage();
+  });
+
+  document.getElementById('page-color-filter')?.addEventListener('change', (e) => {
+    colorFilter = (e.target as HTMLSelectElement).value as HighlightColor | 'all';
+    renderCurrentPage();
+  });
+
+  document.getElementById('btn-yt-timestamp')?.addEventListener('click', async () => {
+    if (activeTabId === undefined) return;
+    const noteInput = document.getElementById('yt-note-input') as HTMLInputElement | null;
+    try {
+      const res = (await chrome.tabs.sendMessage(activeTabId, { type: 'MARKMIND_GET_YT_TIME' })) as {
+        seconds: number | null;
+      };
+      const secs = res?.seconds ?? 0;
+      const stamp = formatTimestamp(secs);
+      const userNote = noteInput?.value.trim() || 'Video bookmark';
+      const id = `mm-yt-${Date.now()}`;
+      await saveHighlight(
+        {
+          id,
+          url: activeTabUrl,
+          text: `[${stamp}] ${userNote}`,
+          note: `${activeTabUrl}&t=${secs}s`,
+          color: 'blue',
+          heading: 'YouTube Timestamps',
+          prefix: '',
+          suffix: '',
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        },
+        { title: activeTabTitle }
+      );
+      if (noteInput) noteInput.value = '';
+      await refresh();
+      showToast(`Saved timestamp [${stamp}]`);
+    } catch {
+      showToast('Refresh YouTube tab to capture timestamp');
+    }
+  });
+
+  document.getElementById('active-collection-select')?.addEventListener('change', (e) => {
+    selectedCollectionId = (e.target as HTMLSelectElement).value;
+    renderCollections();
+  });
+
+  document.getElementById('btn-create-collection')?.addEventListener('click', async () => {
+    const input = document.getElementById('new-collection-name') as HTMLInputElement | null;
+    if (!input || !input.value.trim()) return;
+    const col = await createCollection(input.value.trim());
+    input.value = '';
+    selectedCollectionId = col.id;
+    await refresh();
+    showToast(`Created "${col.name}"`);
+  });
+
+  document.getElementById('vault-search-input')?.addEventListener('input', (e) => {
+    vaultSearchQuery = (e.target as HTMLInputElement).value;
+    renderCollections();
+  });
+
+  document.getElementById('btn-quick-capture')?.addEventListener('click', async () => {
+    const input = document.getElementById('quick-capture-input') as HTMLInputElement | null;
+    const text = input?.value.trim();
+    if (!text || !activeTabUrl) return;
+    await saveHighlight(
+      {
+        id: `mm-cap-${Date.now()}`,
+        url: activeTabUrl,
+        text,
+        color: 'yellow',
+        heading: activeTabUrl.toLowerCase().endsWith('.pdf') ? 'PDF Excerpt' : 'Quick Capture',
+        prefix: '',
+        suffix: '',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      },
+      { title: activeTabTitle }
+    );
+    if (input) input.value = '';
+    await refresh();
+    showToast('Saved excerpt');
+  });
+
+  const AI_LAUNCH_URLS: Record<string, string> = {
+    chatgpt: 'https://chatgpt.com/',
+    claude: 'https://claude.ai/new',
+    gemini: 'https://gemini.google.com/app',
+    perplexity: 'https://www.perplexity.ai/',
+  };
+
+  document.querySelectorAll<HTMLButtonElement>('[data-launch-ai]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const target = btn.dataset.launchAi || 'chatgpt';
+      const scope = btn.dataset.launchScope || 'page';
+      let promptText = '';
+      if (scope === 'collection') {
+        const col = state.collections.find((c) => c.id === selectedCollectionId);
+        if (!col) return;
+        const preset = ((document.getElementById('col-ai-preset') as HTMLSelectElement)?.value || 'raw') as AIPromptPreset;
+        const md = formatCollectionForAI(col, getCollectionPages(col.id), 'markdown');
+        promptText = applyAIPromptPreset(md, preset, { title: col.name });
+      } else {
+        const page = getCurrentPageRecord();
+        const preset = ((document.getElementById('page-ai-preset') as HTMLSelectElement)?.value || 'raw') as AIPromptPreset;
+        const md = formatSinglePageForAI(page, state.highlights[activeTabUrl] ?? [], 'markdown');
+        promptText = applyAIPromptPreset(md, preset, { title: page.title, url: page.url });
+      }
+      await navigator.clipboard.writeText(promptText);
+      showToast('Copied prompt — paste (Ctrl+V) in opened tab!');
+      chrome.tabs.create({ url: AI_LAUNCH_URLS[target] || 'https://chatgpt.com/' });
+    });
+  });
+
+  document.getElementById('btn-copy-page-md')?.addEventListener('click', () => {
+    const preset = ((document.getElementById('page-ai-preset') as HTMLSelectElement)?.value || 'raw') as AIPromptPreset;
+    const page = getCurrentPageRecord();
+    const md = formatSinglePageForAI(page, state.highlights[activeTabUrl] ?? [], 'markdown');
+    const output = applyAIPromptPreset(md, preset, {
+      title: page.title,
+      url: page.url,
+      mermaid: preset === 'obsidian' ? buildTreeMermaid() : undefined,
+    });
+    copyText(output, `Copied (${preset}) for AI!`);
+  });
+
+  document.getElementById('btn-copy-page-xml')?.addEventListener('click', () => {
+    const xml = formatSinglePageForAI(getCurrentPageRecord(), state.highlights[activeTabUrl] ?? [], 'xml');
+    copyText(xml, 'Copied XML AI Context Pack!');
+  });
+
+  document.getElementById('btn-page-mindmap')?.addEventListener('click', () => {
+    const scope = document.getElementById('mindmap-scope') as HTMLSelectElement | null;
+    if (scope) scope.value = 'page';
+    switchTab('mindmap');
+  });
+
+  document.getElementById('btn-copy-col-md')?.addEventListener('click', () => {
+    const col = state.collections.find((c) => c.id === selectedCollectionId);
+    if (!col) return;
+    const preset = ((document.getElementById('col-ai-preset') as HTMLSelectElement)?.value || 'raw') as AIPromptPreset;
+    const md = formatCollectionForAI(col, getCollectionPages(col.id), 'markdown');
+    const output = applyAIPromptPreset(md, preset, {
+      title: col.name,
+      mermaid: preset === 'obsidian' ? buildTreeMermaid() : undefined,
+    });
+    copyText(output, `Copied Collection (${preset}) for AI!`);
+  });
+
+  document.getElementById('btn-copy-col-xml')?.addEventListener('click', () => {
+    const col = state.collections.find((c) => c.id === selectedCollectionId);
+    if (!col) return;
+    const xml = formatCollectionForAI(col, getCollectionPages(col.id), 'xml');
+    copyText(xml, 'Copied Collection XML for AI!');
+  });
+
+  document.getElementById('btn-col-mindmap')?.addEventListener('click', () => {
+    const scope = document.getElementById('mindmap-scope') as HTMLSelectElement | null;
+    if (scope) scope.value = 'collection';
+    switchTab('mindmap');
+  });
+
+  document.getElementById('mindmap-scope')?.addEventListener('change', renderMindmap);
+  document.getElementById('mindmap-groupby')?.addEventListener('change', renderMindmap);
+
+  document.getElementById('btn-expand-mindmap')?.addEventListener('click', () => {
+    const scope = (document.getElementById('mindmap-scope') as HTMLSelectElement)?.value || 'page';
+    const groupBy = (document.getElementById('mindmap-groupby') as HTMLSelectElement)?.value || 'structure';
+    const url = chrome.runtime.getURL(
+      `src/sidepanel/index.html?view=mindmap&scope=${encodeURIComponent(scope)}&groupBy=${encodeURIComponent(groupBy)}&collectionId=${encodeURIComponent(selectedCollectionId)}&url=${encodeURIComponent(activeTabUrl)}`
+    );
+    chrome.tabs.create({ url });
+  });
+
+  document.getElementById('btn-export-svg')?.addEventListener('click', () => {
+    const svg = renderMindmapSVG(getCurrentMindmapTree());
+    downloadBlob(new Blob([svg], { type: 'image/svg+xml' }), 'markmind-map.svg');
+    showToast('Exported SVG');
+  });
+
+  document.getElementById('btn-export-png')?.addEventListener('click', () => {
+    const svgStr = renderMindmapSVG(getCurrentMindmapTree());
+    const img = new Image();
+    const svgBlob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(svgBlob);
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width * 2;
+      canvas.height = img.height * 2;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.scale(2, 2);
+        ctx.drawImage(img, 0, 0);
+        canvas.toBlob((png) => {
+          if (png) downloadBlob(png, 'markmind-map.png');
+          URL.revokeObjectURL(url);
+          showToast('Exported PNG');
+        });
+      }
+    };
+    img.src = url;
+  });
+
+  document.getElementById('btn-copy-mermaid')?.addEventListener('click', () => {
+    copyText(buildTreeMermaid(), 'Copied Mermaid.js syntax!');
+  });
+
+  const handleAI = async (mode: 'summary' | 'mermaid') => {
+    const outEl = document.getElementById('ai-output');
+    if (!outEl) return;
+    outEl.hidden = false;
+    outEl.textContent = 'Thinking...';
+    try {
+      const scope = (document.getElementById('mindmap-scope') as HTMLSelectElement | null)?.value || 'page';
+      const context =
+        scope === 'collection'
+          ? formatCollectionForAI(
+              state.collections.find((c) => c.id === selectedCollectionId)!,
+              getCollectionPages(selectedCollectionId),
+              'markdown'
+            )
+          : formatSinglePageForAI(getCurrentPageRecord(), state.highlights[activeTabUrl] ?? [], 'markdown');
+
+      const result = await runBYOKSynthesis(state.aiSettings, context, mode);
+      outEl.textContent = result;
+    } catch (err) {
+      outEl.textContent = err instanceof Error ? err.message : 'AI request failed.';
+    }
+  };
+
+  document.getElementById('btn-ai-summary')?.addEventListener('click', () => handleAI('summary'));
+  document.getElementById('btn-ai-mermaid')?.addEventListener('click', () => handleAI('mermaid'));
+
+  document.getElementById('ai-provider')?.addEventListener('change', (e) => {
+    const provider = (e.target as HTMLSelectElement).value as AIProvider;
+    const modelInput = document.getElementById('ai-model') as HTMLInputElement | null;
+    if (!modelInput) return;
+    const defaultModel = DEFAULT_PROVIDER_MODELS[provider];
+    modelInput.placeholder = defaultModel;
+    const knownDefaults = Object.values(DEFAULT_PROVIDER_MODELS);
+    if (!modelInput.value.trim() || knownDefaults.includes(modelInput.value.trim())) {
+      modelInput.value = defaultModel;
+    }
+  });
+
+  document.getElementById('btn-save-settings')?.addEventListener('click', async () => {
+    const provider = (document.getElementById('ai-provider') as HTMLSelectElement).value as AIProvider;
+    const modelInput = (document.getElementById('ai-model') as HTMLInputElement).value.trim();
+    const model = modelInput || DEFAULT_PROVIDER_MODELS[provider];
+    const apiKey = (document.getElementById('ai-key') as HTMLInputElement).value.trim();
+    await saveAISettings({ provider, model, apiKey });
+    await refresh();
+    showToast('AI settings saved locally');
+  });
+
+  document.getElementById('theme-select')?.addEventListener('change', async (e) => {
+    const theme = (e.target as HTMLSelectElement).value as 'dark' | 'light';
+    await saveTheme(theme);
+    document.body.dataset.theme = theme;
+    showToast(`Switched to ${theme} mode`);
+  });
+
+  document.getElementById('btn-export-backup')?.addEventListener('click', () => {
+    const backup = {
+      exportedAt: new Date().toISOString(),
+      highlights: state.highlights,
+      pages: state.pages,
+      collections: state.collections,
+    };
+    const date = new Date().toISOString().slice(0, 10);
+    downloadBlob(new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' }), `markmind-backup-${date}.json`);
+    showToast('Exported JSON backup');
+  });
+
+  document.getElementById('btn-import-backup')?.addEventListener('click', () => {
+    document.getElementById('import-backup-file')?.click();
+  });
+
+  document.getElementById('import-backup-file')?.addEventListener('change', async (e) => {
+    const file = (e.target as HTMLInputElement).files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const stats = await importBackupData(text);
+      await refresh();
+      showToast(`Imported ${stats.pages} pages & ${stats.highlights} highlights`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to import backup');
+    }
+  });
+
+  document.getElementById('btn-activate-license')?.addEventListener('click', async () => {
+    const input = document.getElementById('license-key-input') as HTMLInputElement | null;
+    if (!input) return;
+    try {
+      const license = await validateLemonSqueezyKey(input.value);
+      await saveLicense(license);
+      await refresh();
+      showToast(license.status === 'pro' ? 'MarkMind Pro activated!' : 'Switched to Free plan');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'License check failed');
+    }
+  });
+}
+
+async function refresh(): Promise<void> {
+  state = await loadAllData();
+  await getActiveTabInfo();
+  renderCurrentPage();
+  renderCollections();
+  renderSettings();
+  if (document.getElementById('tab-mindmap')?.classList.contains('active')) {
+    renderMindmap();
+  }
+}
+
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+async function bootstrap(): Promise<void> {
+  renderTabs();
+  setupPanAndZoom();
+  bindEvents();
+
+  const params = new URLSearchParams(window.location.search);
+  const colParam = params.get('collectionId');
+  if (colParam) selectedCollectionId = colParam;
+
+  await refresh();
+
+  if (params.get('view') === 'mindmap') {
+    const scopeEl = document.getElementById('mindmap-scope') as HTMLSelectElement | null;
+    const groupEl = document.getElementById('mindmap-groupby') as HTMLSelectElement | null;
+    if (scopeEl && params.get('scope')) scopeEl.value = params.get('scope')!;
+    if (groupEl && params.get('groupBy')) groupEl.value = params.get('groupBy')!;
+    switchTab('mindmap');
+  }
+
+  chrome.runtime.onMessage.addListener((msg) => {
+    if (msg?.type === 'MARKMIND_UPDATED') {
+      refresh();
+    }
+  });
+
+  chrome.tabs.onActivated.addListener(() => {
+    refresh();
+  });
+}
+
+bootstrap();
