@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "MarkMind — Web Highlighter, AI Context & Mindmap",
+  "name": "MarkMind — Web Highlighter, AI & Mindmap",
   "version": "1.0.0",
   "description": "Highlight any webpage, organize multi-page collections, export clean AI prompts, and generate interactive mindmaps.",
   "permissions": ["storage", "activeTab", "sidePanel", "contextMenus"],
