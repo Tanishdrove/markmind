@@ -9,8 +9,7 @@
     "https://api.openai.com/*",
     "https://api.anthropic.com/*",
     "https://api.deepseek.com/*",
-    "https://integrate.api.nvidia.com/*",
-    "https://api.lemonsqueezy.com/*"
+    "https://integrate.api.nvidia.com/*"
   ],
   "browser_specific_settings": {
     "gecko": {

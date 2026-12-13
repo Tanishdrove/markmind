@@ -49,17 +49,10 @@ export interface MindmapNode {
   children: MindmapNode[];
 }
 
-export interface LicenseInfo {
-  key: string;
-  status: 'free' | 'pro';
-  validatedAt?: number;
-}
-
 export interface StorageSchema {
   highlights: Record<string, Highlight[]>; // keyed by normalized URL
   pages: Record<string, PageRecord>; // keyed by normalized URL
   collections: Collection[];
   aiSettings: AISettings;
   theme: 'dark' | 'light';
-  license: LicenseInfo;
 }

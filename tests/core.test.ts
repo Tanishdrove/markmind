@@ -15,7 +15,6 @@ import {
   renderInteractiveMindmapHTML,
   renderMindmapSVG,
 } from '../src/utils/mindmap.js';
-import { validateLemonSqueezyKey } from '../src/utils/license.js';
 import { normalizeUrl } from '../src/utils/storage.js';
 import { Collection, Highlight, PageRecord } from '../src/types/index.js';
 
@@ -199,18 +198,6 @@ describe('BYOK AI Synthesis Providers', () => {
 
     const svgPro = renderMindmapSVG(tree, collapsed, false);
     expect(svgPro).not.toContain('Mapped with MarkMind');
-  });
-
-  it('validates Lemon Squeezy license keys', async () => {
-    const fetchMock = vi.fn().mockResolvedValueOnce({
-      ok: true,
-      json: async () => ({ valid: true, license_key: { status: 'active' } }),
-    });
-    vi.stubGlobal('fetch', fetchMock);
-    const lic = await validateLemonSqueezyKey('TEST-KEY-1234');
-    expect(lic.status).toBe('pro');
-    expect(lic.key).toBe('TEST-KEY-1234');
-    vi.unstubAllGlobals();
   });
 
   it('generates offline quiz, tag-grouped mindmap, and interactive HTML export', () => {

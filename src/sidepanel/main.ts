@@ -16,7 +16,6 @@ import {
   renderInteractiveMindmapHTML,
   renderMindmapSVG,
 } from '../utils/mindmap.js';
-import { validateLemonSqueezyKey } from '../utils/license.js';
 import {
   createCollection,
   deleteHighlight,
@@ -25,7 +24,6 @@ import {
   normalizeUrl,
   saveAISettings,
   saveHighlight,
-  saveLicense,
   saveTheme,
   togglePageCollection,
 } from '../utils/storage.js';
@@ -399,8 +397,7 @@ function renderMindmap(): void {
   const canvas = document.getElementById('mindmap-canvas');
   if (!canvas) return;
   const tree = getCurrentMindmapTree();
-  const showWatermark = state?.license?.status !== 'pro';
-  canvas.innerHTML = renderMindmapSVG(tree, collapsedMindmapIds, showWatermark);
+  canvas.innerHTML = renderMindmapSVG(tree, collapsedMindmapIds, true);
   applyTransform();
 
   canvas.querySelectorAll<SVGGElement>('.mm-node').forEach((nodeEl) => {
@@ -493,8 +490,6 @@ function renderSettings(): void {
   const modelEl = document.getElementById('ai-model') as HTMLInputElement | null;
   const keyEl = document.getElementById('ai-key') as HTMLInputElement | null;
   const themeEl = document.getElementById('theme-select') as HTMLSelectElement | null;
-  const licenseInput = document.getElementById('license-key-input') as HTMLInputElement | null;
-  const licenseStatus = document.getElementById('license-status-text');
   if (!providerEl || !modelEl || !keyEl) return;
 
   providerEl.value = state.aiSettings.provider;
@@ -503,14 +498,6 @@ function renderSettings(): void {
 
   document.body.dataset.theme = state.theme || 'dark';
   if (themeEl) themeEl.value = state.theme || 'dark';
-
-  if (licenseInput) licenseInput.value = state.license?.key || '';
-  if (licenseStatus) {
-    licenseStatus.textContent =
-      state.license?.status === 'pro'
-        ? 'Plan: MarkMind Pro (Active — watermark-free exports unlocked)'
-        : 'Plan: Free (Local highlights, mindmaps & Markdown export included)';
-  }
 
   const storageEl = document.getElementById('storage-usage-text');
   if (storageEl && chrome.storage?.local?.getBytesInUse) {
@@ -834,8 +821,7 @@ function bindEvents(): void {
   });
 
   document.getElementById('btn-export-html')?.addEventListener('click', () => {
-    const showWatermark = state?.license?.status !== 'pro';
-    const html = renderInteractiveMindmapHTML(getCurrentMindmapTree(), showWatermark);
+    const html = renderInteractiveMindmapHTML(getCurrentMindmapTree(), true);
     downloadBlob(new Blob([html], { type: 'text/html' }), 'markmind-interactive-map.html');
     showToast('Exported interactive HTML map');
   });
@@ -1036,19 +1022,6 @@ function bindEvents(): void {
   bindEnter('quick-capture-input', 'btn-quick-capture');
   bindEnter('new-collection-name', 'btn-create-collection');
   bindEnter('ai-chat-input', 'btn-ai-chat');
-
-  document.getElementById('btn-activate-license')?.addEventListener('click', async () => {
-    const input = document.getElementById('license-key-input') as HTMLInputElement | null;
-    if (!input) return;
-    try {
-      const license = await validateLemonSqueezyKey(input.value);
-      await saveLicense(license);
-      await refresh();
-      showToast(license.status === 'pro' ? 'MarkMind Pro activated!' : 'Switched to Free plan');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'License check failed');
-    }
-  });
 }
 
 async function refresh(): Promise<void> {

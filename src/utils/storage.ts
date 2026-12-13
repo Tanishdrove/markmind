@@ -1,4 +1,4 @@
-import { AISettings, Collection, Highlight, LicenseInfo, PageRecord, StorageSchema } from '../types/index.js';
+import { AISettings, Collection, Highlight, PageRecord, StorageSchema } from '../types/index.js';
 
 const DEFAULT_STORAGE: StorageSchema = {
   highlights: {},
@@ -17,10 +17,6 @@ const DEFAULT_STORAGE: StorageSchema = {
     model: 'gemini-2.0-flash',
   },
   theme: 'dark',
-  license: {
-    key: '',
-    status: 'free',
-  },
 };
 
 export function normalizeUrl(rawUrl: string): string {
@@ -46,14 +42,13 @@ function getStorageArea(): chrome.storage.LocalStorageArea {
 
 export async function loadAllData(): Promise<StorageSchema> {
   const area = getStorageArea();
-  const result = await area.get(['highlights', 'pages', 'collections', 'aiSettings', 'theme', 'license']);
+  const result = await area.get(['highlights', 'pages', 'collections', 'aiSettings', 'theme']);
   return {
     highlights: (result.highlights as StorageSchema['highlights']) ?? {},
     pages: (result.pages as StorageSchema['pages']) ?? {},
     collections: (result.collections as Collection[]) ?? DEFAULT_STORAGE.collections,
     aiSettings: (result.aiSettings as AISettings) ?? DEFAULT_STORAGE.aiSettings,
     theme: (result.theme as StorageSchema['theme']) ?? DEFAULT_STORAGE.theme,
-    license: (result.license as LicenseInfo) ?? DEFAULT_STORAGE.license,
   };
 }
 
@@ -159,10 +154,6 @@ export async function saveAISettings(aiSettings: AISettings): Promise<void> {
 
 export async function saveTheme(theme: 'dark' | 'light'): Promise<void> {
   await getStorageArea().set({ theme });
-}
-
-export async function saveLicense(license: LicenseInfo): Promise<void> {
-  await getStorageArea().set({ license });
 }
 
 export async function importBackupData(rawJson: string): Promise<{ pages: number; highlights: number }> {

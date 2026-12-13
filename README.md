@@ -10,7 +10,7 @@ A local-first, cross-browser **Manifest V3** extension for **Chrome** and **Fire
 - **AI Context Packs & 1-Click Launcher:** Export with presets (*Clean Markdown*, *Compare & Contradictions*, *Study Guide*, *Takeaways & Blind Spots*, *Obsidian `.md`*, *XML*) or **Send to ChatGPT / Claude / Gemini / Perplexity**.
 - **Interactive Mindmaps:** Pan/zoom, **Fit**, collapsible branches, **Full-Tab (`↗`)** view, grouping by **Page/Heading**, **Color**, or **Semantic Tag** (`Claim`/`Evidence`/`Counter`/`Example`), and export as **SVG**, **PNG**, **Interactive HTML**, or **Mermaid.js**.
 - **BYOK AI Synthesis, Grounded Chat & Flashcards:** Supports **Google Gemini**, **OpenAI**, **Anthropic Claude**, **DeepSeek**, and **NVIDIA NIM**, plus interactive **Quiz Me** flashcards (works offline too).
-- **Data Control & Monetization:** Dark/Light theme, storage usage meter, JSON Backup/Restore, Clear Data, and Lemon Squeezy Pro license validation.
+- **Data Control:** Dark/Light theme, storage usage meter, JSON Backup/Restore, and Clear Data.
 
 ## Build & Test
 
