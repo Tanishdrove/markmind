@@ -511,6 +511,16 @@ function renderSettings(): void {
         ? 'Plan: MarkMind Pro (Active — watermark-free exports unlocked)'
         : 'Plan: Free (Local highlights, mindmaps & Markdown export included)';
   }
+
+  const storageEl = document.getElementById('storage-usage-text');
+  if (storageEl && chrome.storage?.local?.getBytesInUse) {
+    chrome.storage.local.getBytesInUse(null, (bytes) => {
+      const kb = (bytes / 1024).toFixed(1);
+      const pageCount = Object.keys(state.pages).length;
+      const hlCount = Object.values(state.highlights).reduce((s, list) => s + list.length, 0);
+      storageEl.textContent = `Storage used: ${kb} KB (${hlCount} highlights across ${pageCount} pages)`;
+    });
+  }
 }
 
 async function copyText(text: string, message: string): Promise<void> {
@@ -1005,6 +1015,28 @@ function bindEvents(): void {
     }
   });
 
+  document.getElementById('btn-clear-data')?.addEventListener('click', async () => {
+    if (!confirm('Delete all MarkMind highlights, notes, and collections? (Export a backup first if needed.)')) {
+      return;
+    }
+    await chrome.storage.local.clear();
+    await refresh();
+    showToast('Cleared all local data');
+  });
+
+  const bindEnter = (inputId: string, buttonId: string) => {
+    document.getElementById(inputId)?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        document.getElementById(buttonId)?.click();
+      }
+    });
+  };
+  bindEnter('yt-note-input', 'btn-yt-timestamp');
+  bindEnter('quick-capture-input', 'btn-quick-capture');
+  bindEnter('new-collection-name', 'btn-create-collection');
+  bindEnter('ai-chat-input', 'btn-ai-chat');
+
   document.getElementById('btn-activate-license')?.addEventListener('click', async () => {
     const input = document.getElementById('license-key-input') as HTMLInputElement | null;
     if (!input) return;
@@ -1065,6 +1097,12 @@ async function bootstrap(): Promise<void> {
 
   chrome.tabs.onActivated.addListener(() => {
     refresh();
+  });
+
+  chrome.tabs.onUpdated.addListener((_tabId, changeInfo, tab) => {
+    if (tab.active && (changeInfo.status === 'complete' || changeInfo.url)) {
+      refresh();
+    }
   });
 }
 

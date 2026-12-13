@@ -206,9 +206,11 @@
             <option value="light">Light Mode</option>
           </select>
         </label>
+        <p class="muted" id="storage-usage-text">Storage used: calculating...</p>
         <div class="action-bar">
           <button id="btn-export-backup" class="btn secondary">Export Backup (.json)</button>
           <button id="btn-import-backup" class="btn secondary">Import Backup</button>
+          <button id="btn-clear-data" class="btn secondary" style="color:#f87171;">Clear All Data</button>
           <input id="import-backup-file" type="file" accept=".json,application/json" hidden />
         </div>
       </div>

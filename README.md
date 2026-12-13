@@ -1,14 +1,16 @@
 # MarkMind — Web Highlighter, AI Context & Mindmap Extension
 
-A cross-browser **Manifest V3** extension for **Chrome** and **Firefox** that lets you highlight any webpage, attach notes, group multiple pages into research collections, copy clean AI-ready context packs, and generate interactive mindmaps.
+A local-first, cross-browser **Manifest V3** extension for **Chrome** and **Firefox** that turns any webpage or YouTube video into structured highlights, AI-ready context packs, interactive mindmaps, and flashcards.
 
 ## Features
-- **Floating Highlighter Toolbar:** 4 semantic highlight colors, sticky notes, and 1-click *Copy AI* snippet on any webpage.
-- **Persistent Anchoring:** Highlights automatically restore when you revisit a URL.
-- **Single-Page & Multi-Page Collections:** Organize highlights on the current page or group multiple articles into a shared collection.
-- **AI Context Pack Export:** 1-click copy as structured **Markdown** or **XML** (`<context_pack>`) for ChatGPT, Claude, or Gemini.
-- **Interactive Mindmap:** Pan/zoom SVG mindmap built locally with zero API cost, plus **Export SVG**, **Export PNG**, and **Copy Mermaid.js**.
-- **Optional BYOK AI Synthesis:** Plug in your own Google Gemini or OpenAI API key (stored locally) to summarize or generate AI Mermaid diagrams.
+- **Floating Highlighter & Shortcuts:** 4 semantic highlight colors, sticky notes, `</>` Code Block / Table Markdown capture, right-click context menu, and `Alt+H` / `Alt+N` / `Alt+C` shortcuts.
+- **Persistent & SPA-Ready Anchoring:** Highlights automatically restore on reload and dynamic SPAs.
+- **YouTube Power Tools:** Save `[MM:SS]` timestamp notes, **Snap Frame** video thumbnails, **Jump** directly to exact video seconds, and 1-click **Transcript → AI**.
+- **Single-Page & Multi-Page Collections + Global Vault:** Group multiple articles & videos into collections, or search across every highlight you've ever saved.
+- **AI Context Packs & 1-Click Launcher:** Export with presets (*Clean Markdown*, *Compare & Contradictions*, *Study Guide*, *Takeaways & Blind Spots*, *Obsidian `.md`*, *XML*) or **Send to ChatGPT / Claude / Gemini / Perplexity**.
+- **Interactive Mindmaps:** Pan/zoom, **Fit**, collapsible branches, **Full-Tab (`↗`)** view, grouping by **Page/Heading**, **Color**, or **Semantic Tag** (`Claim`/`Evidence`/`Counter`/`Example`), and export as **SVG**, **PNG**, **Interactive HTML**, or **Mermaid.js**.
+- **BYOK AI Synthesis, Grounded Chat & Flashcards:** Supports **Google Gemini**, **OpenAI**, **Anthropic Claude**, **DeepSeek**, and **NVIDIA NIM**, plus interactive **Quiz Me** flashcards (works offline too).
+- **Data Control & Monetization:** Dark/Light theme, storage usage meter, JSON Backup/Restore, Clear Data, and Lemon Squeezy Pro license validation.
 
 ## Build & Test
 
@@ -18,6 +20,10 @@ npm run typecheck
 npm test
 npm run build
 ```
+
+Outputs:
+- `dist/chrome/` & `dist/markmind-chrome.zip`
+- `dist/firefox/` & `dist/markmind-firefox.zip`
 
 ## Load in Browser
 

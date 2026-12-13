@@ -470,9 +470,15 @@ function init(): void {
             return;
           }
 
-          // Fallback: parse captionTracks from page script HTML
-          const html = document.documentElement.innerHTML;
-          const match = html.match(/"captionTracks":(\[.*?\])/);
+          // Fallback: fetch current video HTML so SPA navigation gets fresh captionTracks
+          let html = document.documentElement.innerHTML;
+          try {
+            const pageRes = await fetch(window.location.href);
+            if (pageRes.ok) html = await pageRes.text();
+          } catch {
+            // Fall back to current DOM HTML
+          }
+          const match = html.match(/"captionTracks":(\[\{.*?\}\])/);
           if (!match) {
             sendResponse({ ok: false, error: 'Open "Show transcript" on YouTube first, or video has no captions.' });
             return;
